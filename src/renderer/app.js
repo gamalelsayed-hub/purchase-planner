@@ -556,7 +556,7 @@
     items: { pdf: true, excel: true, tables: [['items', 'الأصناف']], title: () => 'الأصناف' },
     data: { pdf: true, excel: true, tables: () => [[{ sales: 'salesMat', stock: 'stockT', transit: 'transitT', units: 'unitsT' }[ui.dataTab], { sales: 'المبيعات', stock: 'المخزون', transit: 'بالطريق', units: 'وحدات غير معرفة' }[ui.dataTab]]], title: () => ({ sales: 'المبيعات', stock: 'المخزون', transit: 'بالطريق', units: 'وحدات غير معرفة' }[ui.dataTab]) },
     archive: { pdf: true, excel: true, tables: [['arch', 'الأرشيف']], title: () => 'أرشيف الطلبات' },
-    po: { pdf: true, excel: true, tables: () => ui.poTab === 'cash' ? [['cashBuckets', 'الكاش حسب الشهر'], ['cashList', 'الكاش المطلوب']] : ui.poTab === 'imports' ? [['poImports', 'سجل الاستيراد']] : [['poList', 'أوامر الشراء']], title: () => ui.poTab === 'cash' ? 'الكاش المطلوب ' + today() : 'أوامر الشراء ' + today() },
+    po: { pdf: true, excel: true, tables: () => ui.poTab === 'cash' ? [['cashBuckets', 'الكاش حسب الشهر'], ['cashList', 'الكاش المطلوب']] : ui.poTab === 'imports' ? [['poImports', 'سجل الاستيراد']] : [...(ui.tableRows && ui.tableRows.poItemSum && (mfState().q || '').trim() && ['all', 'item'].includes(mfState().qs || 'all') ? [['poItemSum', 'ملخص الصنف'], ['poItemHits', 'الصنف في الأوامر']] : []), ['poList', 'أوامر الشراء']], title: () => ui.poTab === 'cash' ? 'الكاش المطلوب ' + today() : 'أوامر الشراء ' + today() },
     users: { pdf: true, excel: true, tables: [['users', 'المستخدمين']], title: () => 'المستخدمين' },
     settings: { pdf: true, excel: true, custom: () => exportSpec(masterDataSpec(), 'البيانات-الأساسية-' + today()), title: () => 'البيانات الأساسية' }
   };
@@ -1576,11 +1576,30 @@
     const f = mfState(), words = normQ(f.q).split(' ').filter(Boolean);
     if (!words.length || !['all', 'item'].includes(f.qs || 'all')) return '';
     const hits = [];
-    for (const o of rows) for (const l of db.po.orders[o.no].lines || []) if (lineHit(l, words)) hits.push({ no: o.no, code: l.code, name: l.name, unit: l.unit || '', qty: num(l.qty), remaining: num(l.remaining), mainStatus: o.mainStatus, eta: o.eta, supplier: o.supplier, o });
+    for (const o of rows) for (const l of db.po.orders[o.no].lines || []) if (lineHit(l, words)) {
+      const qty = num(l.qty), remaining = num(l.remaining), value = num(l.value), remValue = qty > 0 ? value * Math.max(0, remaining) / qty : 0;
+      hits.push({ no: o.no, code: l.code, name: l.name, unit: l.unit || '—', qty, remaining, value, remValue, currency: o.currency, rate: o.rate || 1, valueSar: value * (o.rate || 1), remValueSar: remValue * (o.rate || 1), price: qty ? value / qty : 0, mainStatus: o.mainStatus, eta: o.eta, supplier: o.supplier, o });
+    }
     if (!hits.length) return '';
-    const items = new Set(hits.map(h => h.code)), rem = hits.reduce((a, h) => a + h.remaining, 0);
-    return `<details class="card" open><summary><b>الصنف في الأوامر</b> <span class="pill brand">${fmt(items.size)} صنف</span> <span class="pill">${fmt(new Set(hits.map(h => h.no)).size)} أمر</span>${items.size === 1 ? ` <span class="pill warn">المتبقي ${fmt(rem, 2)} ${esc(hits[0].unit)}</span>` : ''}</summary>
+    // ملخص: سطر لكل صنف + وحدة (لو الوحدة مختلفة يطلع سطرين)
+    const g = new Map();
+    for (const h of hits) {
+      const k = h.code + '|' + h.unit;
+      const x = g.get(k) || { code: h.code, name: h.name, unit: h.unit, orders: new Set(), qty: 0, remaining: 0, valueSar: 0, remValueSar: 0, cur: new Map() };
+      x.orders.add(h.no); x.qty += h.qty; x.remaining += h.remaining; x.valueSar += h.valueSar; x.remValueSar += h.remValueSar;
+      x.cur.set(h.currency, (x.cur.get(h.currency) || 0) + h.value); g.set(k, x);
+    }
+    const sum = [...g.values()].map(x => Object.assign(x, { nOrders: x.orders.size, avgSar: x.qty ? x.valueSar / x.qty : 0, curTxt: [...x.cur].map(([c, v]) => money(v) + ' ' + curName(c)).join(' + ') }));
+    const tot = k => sum.reduce((a, x) => a + x[k], 0);
+    return `<details class="card" open><summary><b>الصنف في الأوامر</b> <span class="pill brand">${fmt(new Set(hits.map(h => h.code)).size)} صنف</span> <span class="pill">${fmt(new Set(hits.map(h => h.no)).size)} أمر</span> <span class="pill">القيمة ${money(tot('valueSar'))} ${cur()}</span> <span class="pill warn">قيمة المتبقي ${money(tot('remValueSar'))} ${cur()}</span></summary>
+      <h3 style="margin:8px 0 4px">الملخص — سطر لكل صنف ووحدة</h3>
+      ${table('poItemSum', [{ k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'اسم الصنف', cls: 'wrap' }, { k: 'unit', h: 'الوحدة', f: x => `<b>${esc(x.unit)}</b>` }, { k: 'nOrders', h: 'أوامر', n: true },
+        { k: 'qty', h: 'الكمية المطلوبة', n: true, d: 2 }, { k: 'remaining', h: 'المتبقي (لم يصل)', n: true, d: 2, f: x => `<b>${fmt(x.remaining, 2)}</b>` }, { k: 'curTxt', h: 'القيمة بالعملة' },
+        { k: 'valueSar', h: 'القيمة ' + cur(), n: true }, { k: 'remValueSar', h: 'قيمة المتبقي ' + cur(), n: true, f: x => `<b>${money(x.remValueSar)}</b>` }, { k: 'avgSar', h: 'متوسط سعر الوحدة ' + cur(), n: true, d: 2 }],
+        sum, { short: true, nofilter: true, sort: 'code', dir: 1, foot: sum.length > 1 ? { code: 'الإجمالي', valueSar: money(tot('valueSar')), remValueSar: money(tot('remValueSar')) } : null })}
+      <h3 style="margin:12px 0 4px">التفاصيل — كل أمر</h3>
       ${table('poItemHits', [{ k: 'no', h: 'رقم الأمر' }, { k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'اسم الصنف', cls: 'wrap' }, { k: 'unit', h: 'الوحدة' }, { k: 'qty', h: 'الكمية', n: true, d: 2 }, { k: 'remaining', h: 'المتبقي', n: true, d: 2 },
+        { k: 'price', h: 'سعر الوحدة', n: true, d: 2 }, { k: 'value', h: 'القيمة', n: true, d: 2 }, { k: 'currency', h: 'العملة', v: h => curName(h.currency) }, { k: 'valueSar', h: 'القيمة ' + cur(), n: true }, { k: 'remValueSar', h: 'قيمة المتبقي ' + cur(), n: true },
         { k: 'mainStatus', h: 'الحالة', f: h => mainPill(h.o) }, { k: 'eta', h: 'الوصول المتوقع' }, { k: 'supplier', h: 'المورد' }], hits, { short: true, sort: 'eta', dir: 1, onRow: h => poModal(h.no), empty: '' })}</details>`;
   }
   function poCash() {
