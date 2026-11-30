@@ -1425,14 +1425,31 @@
     if (rel.length) return rel.includes(o.stageName);
     return M.length ? true : S.includes(o.stageName);
   }
+  // البحث: يتجاهل الهمزات والتاء المربوطة والمسافات، وأكثر من كلمة = لازم كلها تنطبق. «البحث في» يحدد المجال
+  const normQ = v => String(v == null ? '' : v).toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+  const SEARCH_IN = [['all', 'الكل'], ['item', 'الصنف (رقم أو اسم)'], ['cont', 'الحاوية'], ['office', 'المكتب / CO / المخلّص'], ['bl', 'البوليصة'], ['sup', 'المورد'], ['no', 'رقم الأمر']];
+  const lineHit = (l, words) => { const t = normQ(l.code + ' ' + l.name); return words.every(w => t.includes(w)); };
+  function searchHit(o, f) {
+    const words = normQ(f.q).split(' ').filter(Boolean); if (!words.length) return true;
+    const sc = f.qs || 'all', po = db.po.orders[o.no];
+    const has = (...vals) => { const t = normQ(vals.join(' ')); return words.every(w => t.includes(w)); };
+    const contHit = () => o.containers.some(c => has(c.no)) || words.every(w => o.containers.some(c => normQ(c.no).replace(/\s/g, '').includes(w.replace(/\s/g, ''))));
+    const itemHit = () => (po.lines || []).some(l => lineHit(l, words));
+    if (sc === 'item') return itemHit();
+    if (sc === 'cont') return contHit();
+    if (sc === 'office') return has(o.forwarder, o.costCenter, o.clearer);
+    if (sc === 'bl') return has(o.blNo);
+    if (sc === 'sup') return has(o.supplier);
+    if (sc === 'no') return has(o.no);
+    return has(o.no, o.blNo, o.supplier, o.forwarder, o.clearer, o.costCenter, o.note, whLabel(o.warehouse), (E.carrierOf(po, db) || {}).name || '', o.containers.map(c => c.no).join(' ')) || itemHit();
+  }
   function masterRows(except) {
     const ex = [].concat(except || []);
-    const f = mfState(), q = (f.q || '').trim().toLowerCase();
+    const f = mfState(), q = (f.q || '').trim();
     return masterAll().filter(o => {
       if (!ex.includes('main') && !ex.includes('stage') && !statusMatch(o, f)) return false;
       for (const [g] of mfGroups()) { if (g === 'main' || g === 'stage' || ex.includes(g) || !f[g].length) continue; const vs = mfValue(g, o); if (!vs.some(v => f[g].includes(v))) return false; }
-      if (q && !(o.no.toLowerCase().includes(q) || o.blNo.toLowerCase().includes(q) || o.supplier.toLowerCase().includes(q) || o.forwarder.toLowerCase().includes(q) || o.clearer.toLowerCase().includes(q) || o.costCenter.toLowerCase().includes(q) || o.note.toLowerCase().includes(q) ||
-        o.containers.some(c => c.no.toLowerCase().includes(q)) || (db.po.orders[o.no].lines || []).some(l => l.code.toLowerCase().includes(q) || String(l.name).toLowerCase().includes(q)))) return false;
+      if (q && !searchHit(o, f)) return false;
       return true;
     });
   }
@@ -1467,7 +1484,7 @@
       cols += col(g, label, vals.map(v => row(g, v, counts.get(v))).join(''), f[g].length);
     }
     return `<details class="card filters no-print" ${ui.fopen === false ? '' : 'open'} data-fpanel><summary><b>الفلاتر</b>${active ? ` <span class="pill brand">${active} فلتر</span> <button class="link" data-act="fclearAll">مسح كل الفلاتر</button>` : ' <span class="small">(اختر أكثر من قيمة في نفس العمود)</span>'} <button class="link" data-act="fgAll" data-k="1">فتح الكل</button> · <button class="link" data-act="fgAll" data-k="0">لم الكل</button></summary>
-      <div class="toolbar" style="margin:10px 0 4px"><input type="search" id="qMaster" placeholder="بحث: رقم الأمر، البوليصة، الحاوية، المورد، الوكيل، الصنف…" value="${esc(f.q || '')}" data-search="m.q" style="min-width:380px"></div>
+      <div class="toolbar" style="margin:10px 0 4px"><select class="inp" data-chg="filter" data-f="m.qs" title="البحث في">${SEARCH_IN.map(([k, l]) => `<option value="${k}" ${(f.qs || 'all') === k ? 'selected' : ''}>بحث في: ${l}</option>`).join('')}</select><input type="search" id="qMaster" placeholder="اكتب: صنف، حاوية، مكتب/CO، بوليصة، مورد، رقم أمر…" value="${esc(f.q || '')}" data-search="m.q" style="min-width:380px"></div>
       <div class="fgrid">${cols}</div></details>`;
   }
   // الأعمدة: تختار اللي تبيه (ينحفظ على جهازك)
@@ -1551,8 +1568,20 @@
   function poOrdersTab() {
     const rows = masterRows();
     const sum = k => rows.reduce((a, o) => a + (o[k] || 0), 0);
-    return `<div class="toolbar"><span class="pill brand">${fmt(rows.length)} أمر</span><span class="pill brand">الإجمالي ${money(sum('totalSar'))}</span><span class="pill">المدفوع ${money(sum('paidSar'))}</span><span class="pill bad">المتبقي ${money(sum('dueSar'))} ${cur()}</span><span class="pill">حاويات ${fmt(rows.reduce((a, o) => a + o.containers.length, 0))}</span><span class="grow"></span><button class="sm" data-act="toggleStages" title="مراحل المخلّص للاستعراض فقط — ما تغيّر الحالة">${showStages() ? 'إخفاء' : 'إظهار'} مراحل المخلّص</button><button class="sm" data-act="poCols">الأعمدة ▾</button></div>
+    return `${itemHitsCard(rows)}<div class="toolbar"><span class="pill brand">${fmt(rows.length)} أمر</span><span class="pill brand">الإجمالي ${money(sum('totalSar'))}</span><span class="pill">المدفوع ${money(sum('paidSar'))}</span><span class="pill bad">المتبقي ${money(sum('dueSar'))} ${cur()}</span><span class="pill">حاويات ${fmt(rows.reduce((a, o) => a + o.containers.length, 0))}</span><span class="grow"></span><button class="sm" data-act="toggleStages" title="مراحل المخلّص للاستعراض فقط — ما تغيّر الحالة">${showStages() ? 'إخفاء' : 'إظهار'} مراحل المخلّص</button><button class="sm" data-act="poCols">الأعمدة ▾</button></div>
     ${table('poList', masterColsVisible(), rows, { sort: 'eta', dir: 1, select: o => o.no, bulk: 'bulkPo', onRow: o => poModal(o.no), empty: 'لا توجد أوامر بهذه الفلاتر', foot: { no: 'الإجمالي (' + fmt(rows.length) + ')', totalSar: money(sum('totalSar')), paidSar: money(sum('paidSar')), dueSar: money(sum('dueSar')), value: '', extrasSar: money(sum('extrasSar')) } })}`;
+  }
+  // لما تبحث بصنف: سطور الصنف في الأوامر المعروضة (الكمية، المتبقي، الوصول)
+  function itemHitsCard(rows) {
+    const f = mfState(), words = normQ(f.q).split(' ').filter(Boolean);
+    if (!words.length || !['all', 'item'].includes(f.qs || 'all')) return '';
+    const hits = [];
+    for (const o of rows) for (const l of db.po.orders[o.no].lines || []) if (lineHit(l, words)) hits.push({ no: o.no, code: l.code, name: l.name, unit: l.unit || '', qty: num(l.qty), remaining: num(l.remaining), mainStatus: o.mainStatus, eta: o.eta, supplier: o.supplier, o });
+    if (!hits.length) return '';
+    const items = new Set(hits.map(h => h.code)), rem = hits.reduce((a, h) => a + h.remaining, 0);
+    return `<details class="card" open><summary><b>الصنف في الأوامر</b> <span class="pill brand">${fmt(items.size)} صنف</span> <span class="pill">${fmt(new Set(hits.map(h => h.no)).size)} أمر</span>${items.size === 1 ? ` <span class="pill warn">المتبقي ${fmt(rem, 2)} ${esc(hits[0].unit)}</span>` : ''}</summary>
+      ${table('poItemHits', [{ k: 'no', h: 'رقم الأمر' }, { k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'اسم الصنف', cls: 'wrap' }, { k: 'unit', h: 'الوحدة' }, { k: 'qty', h: 'الكمية', n: true, d: 2 }, { k: 'remaining', h: 'المتبقي', n: true, d: 2 },
+        { k: 'mainStatus', h: 'الحالة', f: h => mainPill(h.o) }, { k: 'eta', h: 'الوصول المتوقع' }, { k: 'supplier', h: 'المورد' }], hits, { short: true, sort: 'eta', dir: 1, onRow: h => poModal(h.no), empty: '' })}</details>`;
   }
   function poCash() {
     const H = ui.f.cash.horizon !== '' ? num(ui.f.cash.horizon) : (num(db.settings.cashHorizonDays) || 60);
@@ -3263,7 +3292,7 @@
     if (CHG_PERM[k] && !can(CHG_PERM[k])) { deny(CHG_PERM[k]); return render(); }
     if (k === 'filter') {
       const [a, b] = el.dataset.f.split('.'); ui.f[a][b] = el.value;
-      const tid = { order: 'order', calc: 'calc', items: 'items' }[a]; if (ui.tables[tid]) ui.tables[tid].page = 0;
+      const tid = { order: 'order', calc: 'calc', items: 'items', m: 'poList' }[a]; if (ui.tables[tid]) ui.tables[tid].page = 0;
       return render();
     }
     if (k === 'adj' || k === 'reason') {
