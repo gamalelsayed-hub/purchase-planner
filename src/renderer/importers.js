@@ -198,6 +198,10 @@
         if (v != null && v !== '') any = true;
       }
       if (!any) continue;
+      // سطر حاوية إضافية بدون رقم أمر (تحت سطر الأمر) ← ياخذ رقم الأمر والبوليصة من السطر اللي فوقه
+      if ((rec[key] == null || String(rec[key]).trim() === '') && map.containerNo != null && map.containerNo >= 0 && rec.containerNo != null && String(rec.containerNo).trim() !== '' && out.length) {
+        const prev = out[out.length - 1]; rec[key] = prev[key]; if (rec.blNo == null || String(rec.blNo).trim() === '') rec.blNo = prev.blNo;
+      }
       if (rec[key] == null || String(rec[key]).trim() === '') continue;
       // تجاهل صفوف الإجمالي
       if (/^(الإجمالي|الاجمالي|المجموع|total)$/i.test(String(rec[key]).trim())) continue;

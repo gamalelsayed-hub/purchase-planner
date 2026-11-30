@@ -496,4 +496,17 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.ok(!d14.carriers.some(c => c.id === 'MSC'), 'deleted built-in stays deleted');
 }
 
+// شيت المخلّص: الحاويات الإضافية في سطور لحالها بدون رقم الأمر ← تنضاف لنفس الأمر
+{
+  const d15 = E.emptyDb();
+  d15.po.orders.P9 = { no: 'P9', status: 'open', currency: 'USD', lines: [], payments: [] };
+  d15.po.orders.P8 = { no: 'P8', status: 'open', currency: 'USD', lines: [], payments: [] };
+  const rows = [['رقم معاملة العميل', 'رقم البوليصة', 'رقم الحاوية', 'عدد الحاويات'], ['P9', 'BL9', 'TEMU5230892', 4], ['', '', 'GCXU2338411', ''], ['', '', 'NIDU2328860', ''], ['P8', 'BL8', 'CICU6391871', 1], ['', '', '', '']];
+  const dh = I.detectHeader(rows, 'track'); const recs = I.rowsToRecords(rows, dh.row, dh.map, 'poNo');
+  assert.strictEqual(recs.length, 4);
+  I.applyTrack(d15, recs, { date: '2026-11-30' });
+  assert.deepStrictEqual(d15.po.orders.P9.track.containers.map(c => c.no), ['TEMU5230892', 'GCXU2338411', 'NIDU2328860']);
+  assert.deepStrictEqual(d15.po.orders.P8.track.containers.map(c => c.no), ['CICU6391871']);
+}
+
 console.log('✓ all engine unit tests passed');
