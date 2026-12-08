@@ -2580,7 +2580,7 @@
       if (kind === 'poPay') return `<div class="small full" style="margin-top:22px">دفعات «من الشيت» تُستبدل في كل استيراد، والدفعات اللي سجلتها يدويًا تبقى.</div>`;
       if (kind === 'sales') return `<label class="f">شهر المبيعات (إذا الملف ما فيه عمود شهر)<input type="month" class="inp" id="w_month" value="${defMonth}"></label>
         <label class="chk" style="margin-top:22px"><input type="checkbox" id="w_setLast" checked> تحديث «آخر شهر في التحليل» لهذا الشهر إذا كان أحدث</label>`;
-      if (kind === 'stock') return `<label class="f">تاريخ رصيد المخزون<input type="date" class="inp" id="w_date" value="${today()}"></label>`;
+      if (kind === 'stock') return `<label class="f">تاريخ رصيد المخزون<input type="date" class="inp" id="w_date" value="${today()}"></label><label class="chk" style="margin-top:22px"><input type="checkbox" id="w_dedupe" checked> تجاهل الأسطر المكررة حرفيًا (نفس الصنف والوحدة والكمية والتكلفة)</label><div class="small full" id="w_dupinfo"></div>`;
       if (kind === 'transit') return `<label class="f">طريقة الاستيراد<select id="w_mode" class="inp"><option value="replace" ${mode !== 'append' ? 'selected' : ''}>استبدال البضاعة بالطريق الحالية</option><option value="append" ${mode === 'append' ? 'selected' : ''}>إضافة تحت الموجود (مصدر آخر)</option></select></label>
         <label class="f">المصدر (إذا الملف ما فيه عمود مصدر)<input id="w_src" value="${esc(wb.name.replace(/\.[^.]+$/, ''))}"></label>`;
       if (kind === 'items') return `<label class="f">طريقة الاستيراد<select id="w_mode" class="inp"><option value="merge">تحديث الأصناف الموجودة + إضافة الجديدة</option><option value="addOnly">إضافة الجديدة فقط</option></select></label>
@@ -2602,6 +2602,7 @@
       m.q('#w_prev').innerHTML = `<div class="small" style="margin-bottom:6px">${fmt(recs.length)} سطر صالح${poInfo}${newCodes ? ` — <b style="color:var(--warn)">${fmt(newCodes)} صنف غير موجود سيُضاف تلقائيًا كـ «غير مصنف»</b>` : ''}</div>
         <div class="tbl-wrap short" style="max-height:260px"><table class="t"><thead><tr>${shown.map(f => `<th>${f.label}</th>`).join('')}</tr></thead><tbody>
         ${recs.slice(0, 8).map(r => `<tr>${shown.map(f => { let v = r[f.key]; if (v instanceof Date) v = v.toISOString().slice(0, 10); return `<td>${esc(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+      if (kind === 'stock') { const d = I.stockExactDups(recs); m.q('#w_dupinfo').innerHTML = d ? `<b style="color:var(--warn)">فيه ${fmt(d)} سطر مكرر حرفيًا</b> — لو اللصق مرتين فعّل الخيار فوق، وإذا الصنف موجود بأكثر من مخزن بنفس الكمية عمدًا شيل التفعيل.` : ''; }
       m.q('#w_hdr').value = st.det.row + 1;
     };
     modal({
@@ -2703,10 +2704,10 @@
             db.meta.salesAt = nowStamp();
             msg = `تم استيراد ${fmt(r.rows)} سطر مبيعات (${r.months.map(monthLabel).join('، ')})${r.replaced.length ? ' — استُبدل: ' + r.replaced.map(monthLabel).join('، ') : ''}`;
           } else if (kind === 'stock') {
-            const r = I.applyStock(db, recs, m.q('#w_date').value);
+            const r = I.applyStock(db, recs, m.q('#w_date').value, { dedupe: m.q('#w_dedupe').checked });
             db.settings.stockDate = db.stock.date;
             added = r.added; db.meta.stockAt = nowStamp();
-            msg = `تم استيراد ${fmt(r.rows)} سطر مخزون`;
+            msg = `تم استيراد ${fmt(r.rows)} سطر مخزون${r.dups ? ' — تجاهلت ' + fmt(r.dups) + ' سطر مكرر' : ''}`;
           } else if (kind === 'transit') {
             const r = I.applyTransit(db, recs, m.q('#w_mode').value, m.q('#w_src').value);
             added = r.added; db.meta.transitAt = nowStamp();

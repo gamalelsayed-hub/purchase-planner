@@ -590,4 +590,12 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.strictEqual(E.compute(d20).checks.find(x => x.id === 'localAsForeign').count, 1);
 }
 
+// المخزون: تجاهل الأسطر المكررة حرفيًا
+{
+  const d21 = E.emptyDb(); const recs = [{ code: 'S1', unit: 'حبه', qty: 5, cost: 2 }, { code: 'S1', unit: 'حبه', qty: 5, cost: 2 }, { code: 'S1', unit: 'حبه', qty: 7, cost: 2 }];
+  assert.strictEqual(I.stockExactDups(recs), 1);
+  assert.strictEqual(I.applyStock(d21, recs, '2026-12-08', { dedupe: true }).rows, 2);
+  assert.strictEqual(I.applyStock(d21, recs, '2026-12-08').rows, 3);
+}
+
 console.log('✓ all engine unit tests passed');

@@ -369,11 +369,16 @@
     return { rows: rows.length, months: monthsIn.sort(), replaced, skipped, added };
   }
 
-  function applyStock(db, recs, date) {
+  // أسطر مخزون مكررة حرفيًا (نفس الصنف والوحدة والكمية والتكلفة) — غالبًا لصق الملف مرتين
+  const stockKey = r => [r.code, String(r.unit || '').trim(), num(r.qty), num(r.cost)].join('|');
+  function stockExactDups(recs) { const seen = new Set(); let n = 0; for (const r of recs) { const k = stockKey(r); if (seen.has(k)) n++; else seen.add(k); } return n; }
+  function applyStock(db, recs, date, { dedupe } = {}) {
+    let dups = 0;
+    if (dedupe) { const seen = new Set(); recs = recs.filter(r => { const k = stockKey(r); if (seen.has(k)) { dups++; return false; } seen.add(k); return true; }); }
     const rows = recs.map(r => ({ code: r.code, name: String(r.name || '').trim(), unit: String(r.unit || '').trim(), qty: num(r.qty), cost: num(r.cost) }));
     db.stock = { date: date || db.stock.date || '', rows };
     const added = autoAddItems(db, rows, 'المخزون');
-    return { rows: rows.length, added };
+    return { rows: rows.length, added, dups };
   }
 
   function applyTransit(db, recs, mode, defaultSource) {
@@ -1065,7 +1070,7 @@
     if (/يورو|eur/i.test(t)) return 'EUR';
     return '';
   }
-  const Importers = { fixMergedContainers, splitContainers, applyVouchers, voucherPlan, applyDocs, docsVal, applyUnitFactors, parseFactor, FLAG_COLS, parseClearerPdf, defaultClearerForm, isClearerReport, parseClearerReport, DEFAULT_CLEARER_MAP, applyTrack, mapTrackStatus, currencyFromHeader, KINDS, applyPOs, applyLocalPOs, localConflicts, applyPOPay, toDate, curCode, detectHeader, rowsToRecords, applyItems, applySales, applyStock, applyTransit, autoAddItems, importLegacy, isLegacyWorkbook, syncGroups, parseActive };
+  const Importers = { fixMergedContainers, splitContainers, applyVouchers, voucherPlan, applyDocs, docsVal, applyUnitFactors, parseFactor, FLAG_COLS, parseClearerPdf, defaultClearerForm, isClearerReport, parseClearerReport, DEFAULT_CLEARER_MAP, applyTrack, mapTrackStatus, currencyFromHeader, KINDS, applyPOs, applyLocalPOs, localConflicts, applyPOPay, toDate, curCode, detectHeader, rowsToRecords, applyItems, applySales, applyStock, stockExactDups, applyTransit, autoAddItems, importLegacy, isLegacyWorkbook, syncGroups, parseActive };
   if (typeof module !== 'undefined' && module.exports) module.exports = Importers;
   else root.Importers = Importers;
 })(typeof window !== 'undefined' ? window : globalThis);
