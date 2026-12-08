@@ -569,4 +569,25 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.strictEqual(E.compute(d18).checks.find(x => x.id === 'transitQtyGap').count, 0);
 }
 
+// مصدر التكلفة: تكلفة المخزون أو آخر سعر شراء
+{
+  const d19 = E.emptyDb();
+  d19.items.push({ code: 'K1', name: 'ك1', baseUnit: 'حبه', units: [{ name: 'كرتون', factor: 10 }], type: 'مصنع', group: 'ع', active: true, refCost: 9 });
+  d19.settings.lastMonth = '2026-06';
+  d19.po.orders.A = { no: 'A', status: 'received', poDate: '2026-01-01', currency: 'USD', lines: [{ code: 'K1', qty: 10, remaining: 0, value: 100, unit: 'كرتون' }], payments: [], flags: [] };
+  d19.po.orders.B = { no: 'B', status: 'open', poDate: '2026-03-01', currency: 'USD', lines: [{ code: 'K1', qty: 10, remaining: 10, value: 200, unit: 'كرتون' }], payments: [], flags: [] };
+  let r = E.compute(d19).rows[0]; close(r.cost, 9, 'مرجعية'); assert.strictEqual(r.costSrc, 'مرجعية');
+  d19.stock.rows = [{ code: 'K1', unit: 'حبه', qty: 5, cost: 4 }]; r = E.compute(d19).rows[0]; close(r.cost, 4, 'مخزون'); assert.strictEqual(r.costSrc, 'تكلفة المخزون');
+  d19.settings.costSource = 'lastPo'; r = E.compute(d19).rows[0]; close(r.cost, 200 / 10 * 3.75 / 10, 'آخر شراء (الأحدث) بالحبة والريال'); assert.strictEqual(r.costSrc, 'آخر سعر شراء');
+}
+
+// أمر محلي مستورد كخارجي ← فحص
+{
+  const d20 = E.emptyDb();
+  d20.po.orders.M1 = { no: 'M1', status: 'received', currency: 'USD', costCenter: '8001 مركز عام', lines: [], payments: [], flags: [] };
+  d20.po.orders.M2 = { no: 'M2', status: 'open', currency: 'USD', costCenter: '8001 مركز عام', blNo: 'BL', lines: [], payments: [], flags: [] };
+  d20.po.orders.M3 = { no: 'M3', status: 'open', currency: 'USD', costCenter: '9011 موردون خارجيون', lines: [], payments: [], flags: [] };
+  assert.strictEqual(E.compute(d20).checks.find(x => x.id === 'localAsForeign').count, 1);
+}
+
 console.log('✓ all engine unit tests passed');

@@ -136,6 +136,7 @@
       shipTransitDays: 30, // مدة الشحن من تاريخ الشحن حتى الوصول (يوم)
       defaultFreeDays: 14, // أيام السماح للحاوية من وصول الميناء حتى تسليمها فارغة (إذا الوكيل ما له مدة خاصة)
       demurrageWarnDays: 3, // تنبيه قبل انتهاء أيام السماح بكم يوم
+      costSource: 'stock', // مصدر تكلفة الصنف: 'stock' = تكلفة المخزون (وإلا المرجعية)، 'lastPo' = آخر سعر شراء من أوامر الشراء (وإلا تكلفة المخزون ثم المرجعية)
       poAsTransit: false, // خصم الكمية المتبقية في أوامر الشراء المفتوحة من الطلب كبضاعة بالطريق
       defaultType: 'مصنع',
       defaultLead: 1,
@@ -287,6 +288,20 @@
       transitQty[i] += num(r.qty) * f; transitManual[i] += num(r.qty) * f;
     }
 
+    // آخر سعر شراء لكل صنف (بالوحدة الأساسية وبعملة الأساس) من أحدث أمر (حسب تاريخ الأمر) له سعر
+    const lastPoPrice = new Map(), costSrc = new Array(n).fill('');
+    if (s.costSource === 'lastPo') {
+      const seen = new Map();
+      for (const o of Object.values((db.po && db.po.orders) || {})) {
+        const d = o.poDate || o.firstSeen || '', rate = num(o.rate) > 0 ? num(o.rate) : fxRate(db, o.currency);
+        for (const l of o.lines || []) {
+          const i = itemIdx.get(l.code); if (i === undefined || !(num(l.qty) > 0) || !(num(l.value) > 0)) continue;
+          const f = unitFactor(items[i], l.unit); if (f == null) continue;
+          const prev = seen.get(l.code); const key = d + '|' + String(o.no).padStart(10, '0');
+          if (!prev || key > prev) { seen.set(l.code, key); lastPoPrice.set(l.code, num(l.value) / num(l.qty) * rate / f); }
+        }
+      }
+    }
     // الإحصاءات
     const total6 = new Array(n), avg = new Array(n), std = new Array(n), cost = new Array(n), value6 = new Array(n);
     for (let i = 0; i < n; i++) {
@@ -299,7 +314,10 @@
       total6[i] = sum;
       avg[i] = mean;
       std[i] = m > 1 ? Math.sqrt(v / (m - 1)) : 0;
-      cost[i] = stockCostCnt[i] > 0 ? stockCostSum[i] / stockCostCnt[i] : num(items[i].refCost);
+      const lp = s.costSource === 'lastPo' ? lastPoPrice.get(items[i].code) : null;
+      if (lp > 0) { cost[i] = lp; costSrc[i] = 'آخر سعر شراء'; }
+      else if (stockCostCnt[i] > 0) { cost[i] = stockCostSum[i] / stockCostCnt[i]; costSrc[i] = 'تكلفة المخزون'; }
+      else { cost[i] = num(items[i].refCost); costSrc[i] = cost[i] > 0 ? 'مرجعية' : ''; }
       value6[i] = Math.max(sum, 0) * cost[i];
     }
     const scope = items.map(it => s.classifyScope === 'active' ? it.active !== false : true);
@@ -362,7 +380,7 @@
         stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], transitLocal: transitLoc[i], transitLocalValue: transitLoc[i] * cost[i], available,
         stockRows: stockRowsCnt[i], transitRows: transitRowsCnt[i],
         suggested, delta, reason: a.reason || '', final, finalBase,
-        orderValue: finalBase * cost[i], stockValue: stockQty[i] * cost[i], transitValue: transitQty[i] * cost[i], maxValue: maxLevel * cost[i],
+        costSrc: costSrc[i], orderValue: finalBase * cost[i], stockValue: stockQty[i] * cost[i], transitValue: transitQty[i] * cost[i], maxValue: maxLevel * cost[i],
         coverage: avg[i] > 0 ? available / avg[i] : null,
         coverageAfter: avg[i] > 0 ? (available + finalBase) / avg[i] : null,
         status: !active ? (delta > 0 ? 'موقوف + تعديل' : 'موقوف') : (final > 0 ? 'يطلب' : 'لا يطلب'),
@@ -394,6 +412,7 @@
         { id: 'transitQtyGap', title: 'أصناف كمية «بالطريق» في تقرير المشتريات ≠ كمية أوامر الشراء والشحن المفتوحة', count: tc.qtyGapOpen, sev: 'w', where: 'لوحة الطلب ← مقارنة تقييم بالطريق (زر «تبرير» لكل صنف)', why: 'يعني أمر مخصوم مرتين أو ما انخصم (بالطريق يدوي، أو خصم الأوامر مقفل). الفرق المبرَّر بزر ما يُحسب هنا' },
         { id: 'transitValGap', title: 'أصناف قيمتها بالطريق بتكلفة المخزون تبعد عن سعر الشراء في أوامر الشراء', count: tc.valGapOpen, sev: 'w', where: 'لوحة الطلب ← مقارنة تقييم بالطريق (زر «تبرير» لكل صنف)', why: 'هذا اللي يعمل الفرق بين قيمة اللوحة وقيمة الأوامر. راجع تكلفة الصنف أو معامل الوحدة، أو برّر الفرق بزر' }
       ]; })(),
+      { id: 'localAsForeign', title: 'أوامر محلية (مركز عام) مستوردة كخارجي بعملة أجنبية — أسعارها بالريال لكن معلّمة دولار', count: Object.values((db.po || {}).orders || {}).filter(isLocalLike).length, sev: 'w', where: 'زر «عرض» ← تحويلها لمحلي (بقرارك)', why: 'تضخّم قيم الأوامر وآخر سعر شراء (تنضرب في سعر الدولار). ما عليها شحن ولا سداد' },
       { id: 'transitBoth', title: 'أصناف بالطريق من أمر شراء ومن إدخال يدوي معًا', count: count(r => r.transitPo > 0 && r.transitManual > 0), sev: 'w', where: 'المبيعات والمخزون ← بالطريق', why: 'تأكد أن السطر اليدوي ليس نفس أمر الشراء (يُخصم مرتين)' },
       ...(() => { const ts = trackSummary(db).filter(t => !t.closed); return [
         { id: 'trackLate', title: 'معاملات خارجية متأخرة في مرحلتها (عدّت المدة المتوقعة)', count: ts.filter(t => t.late && (t.status === 'open' || t.containersOpen)).length, sev: 'w', where: 'المعاملات الخارجية ← فلتر «متأخرة»', why: 'تابع مع الجهة المسؤولة عن المرحلة' },
@@ -442,8 +461,10 @@
   const isValGap = r => (r.qtyForeign + r.qtyLocal) > 0 && Math.abs(r.diff) > Math.max(1000, 0.2 * r.valPrice);
   // مقارنة تقييم «بالطريق»: قيمة الكميات بسعر الشراء الفعلي (من الأمر) مقابل تكلفة الصنف (اللي تعتمد عليها اللوحة)
   // الكميات بالوحدة الأساسية. rows = ناتج compute (فيه cost لكل صنف).
+  // أمر استُورد كخارجي (عملة أجنبية) وهو في الأصل محلي: مركز التكلفة «مركز عام» وما عليه شحن ولا سداد
+  const isLocalLike = o => !o.local && /^\s*\d*\s*مركز عام/.test(String(o.costCenter || '')) && !((o.track && (o.track.containers || []).length) || o.blNo || o.shipDate) && !(o.payments || []).length;
   function transitCompare(db, rows) {
-    const items = new Map((db.items || []).map(it => [it.code, it])), costOf = new Map((rows || []).map(r => [r.code, r.cost])), repQty = new Map((rows || []).map(r => [r.code, num(r.transit)])), notes = db.transitNotes || {};
+    const items = new Map((db.items || []).map(it => [it.code, it])), costOf = new Map((rows || []).map(r => [r.code, r.cost])), repQty = new Map((rows || []).map(r => [r.code, num(r.transit)])), srcOf = new Map((rows || []).map(r => [r.code, r.costSrc || ''])), notes = db.transitNotes || {};
     const g = new Map();
     const get = (code, name, unit) => { if (!g.has(code)) g.set(code, { code, name, unit, qtyForeign: 0, qtyLocal: 0, qtyManual: 0, valPrice: 0, valCost: 0, valCostManual: 0, noFactor: [], orders: new Set() }); return g.get(code); };
     const orders = (db.po && db.po.orders) || {};
@@ -471,7 +492,7 @@
       const qty = x.qtyForeign + x.qtyLocal, cost = num(costOf.get(x.code));
       const reason = x.noFactor.length ? 'وحدة بلا معامل: ' + [...new Set(x.noFactor.map(v => v.replace(/ \(.*\)$/, '')))].join('، ') : !(cost > 0) ? 'بدون تكلفة في المخزون' : qty > 0 && x.valPrice > 0 && x.valCost > x.valPrice * 1.15 ? 'تكلفة المخزون أعلى من سعر الشراء' : qty > 0 && x.valPrice > 0 && x.valCost < x.valPrice * 0.85 ? 'تكلفة المخزون أقل من سعر الشراء' : '';
       const qtyReport = num(repQty.get(x.code)), qtyDiff = qtyReport - qty, n = notes[x.code] || null;
-      return { code: x.code, name: x.name, unit: x.unit, qtyReport, qtyDiff, note: n ? n.note : '', noted: !!n, qtyForeign: x.qtyForeign, qtyLocal: x.qtyLocal, qtyManual: x.qtyManual, unitPrice: qty > 0 ? x.valPrice / qty : 0, unitCost: cost, valPrice: x.valPrice, valCost: x.valCost, valManual: x.valCostManual, diff: x.valCost - x.valPrice, reason, orders: [...x.orders].join('، ') };
+      return { code: x.code, name: x.name, unit: x.unit, costSrc: srcOf.get(x.code) || '', qtyReport, qtyDiff, note: n ? n.note : '', noted: !!n, qtyForeign: x.qtyForeign, qtyLocal: x.qtyLocal, qtyManual: x.qtyManual, unitPrice: qty > 0 ? x.valPrice / qty : 0, unitCost: cost, valPrice: x.valPrice, valCost: x.valCost, valManual: x.valCostManual, diff: x.valCost - x.valPrice, reason, orders: [...x.orders].join('، ') };
     }).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
     const sum = k => out.reduce((a, r) => a + r[k], 0);
     return { rows: out, totals: { valPrice: sum('valPrice'), valCost: sum('valCost'), valManual: sum('valManual'), diff: sum('diff'), noCost: out.filter(r => !(r.unitCost > 0) && (r.qtyForeign + r.qtyLocal) > 0).length, qtyGap: out.filter(r => isQtyGap(r)).length, valGap: out.filter(r => isValGap(r)).length, qtyGapOpen: out.filter(r => isQtyGap(r) && !r.noted).length, valGapOpen: out.filter(r => isValGap(r) && !r.noted).length, noFactor: out.filter(r => r.reason.startsWith('وحدة بلا')).length } };
@@ -866,7 +887,7 @@
   }
 
   const Engine = {
-    payTermOf, dueDateOf, CARRIERS, carrierList, syncCarriers, learnCarrier, carrierOf, trackUrl, genericUrl, prefixesOf, compute, openPoLines, transitCompare, poSummary, defaultShipStages, trackStageIndex, setTrackStage, trackSummary, poAutoEta, poPrepDays, poExpectedShip, addDaysDate, stageOf, STAGE_LABEL, poPlan, stageDur, isForeign, MAIN_STATUSES, mainStatusOf, dayDiff, poLead, addMonthsDate, fxRate, normsinv, normUnit, normCode, num, toMonth, monthAdd, monthLabel,
+    payTermOf, dueDateOf, CARRIERS, carrierList, syncCarriers, learnCarrier, carrierOf, trackUrl, genericUrl, prefixesOf, compute, openPoLines, transitCompare, isLocalLike, poSummary, defaultShipStages, trackStageIndex, setTrackStage, trackSummary, poAutoEta, poPrepDays, poExpectedShip, addDaysDate, stageOf, STAGE_LABEL, poPlan, stageDur, isForeign, MAIN_STATUSES, mainStatusOf, dayDiff, poLead, addMonthsDate, fxRate, normsinv, normUnit, normCode, num, toMonth, monthAdd, monthLabel,
     unitFactor, purchaseFactor, allUnits, emptyDb, defaultSettings, defaultClasses, abc, roundUp, exceptionApplies
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;

@@ -1025,7 +1025,7 @@
   };
   const IMP_LABEL = { units: 'معاملات الوحدات', items: 'الأصناف', sales: 'المبيعات', stock: 'المخزون', transit: 'بالطريق', track: 'تحديث المخلّص', docs: 'استلام الأوراق', po: 'أوامر الشراء' };
   PAGES.checks = function () {
-    const links = { transitQtyGap: 'tcmp', transitValGap: 'tcmp', salesUnit: 'units', stockUnit: 'units', transitUnit: 'units', autoAdded: 'auto', noCost: 'noCost', adjNoReason: 'adj', inactiveAdj: 'adj', months: 'cycle', unknownType: 'unknownType', negStock: 'negStock', poOverdue: 'po', poPending: 'poPending', poShipLate: 'poLate', trackLate: 'shipLate', demurrage: 'shipDem', demurrageSoon: 'shipSoon', needTelex: 'shipTelex', transitBoth: 'units_transit' };
+    const links = { localAsForeign: 'fixLocal', transitQtyGap: 'tcmp', transitValGap: 'tcmp', salesUnit: 'units', stockUnit: 'units', transitUnit: 'units', autoAdded: 'auto', noCost: 'noCost', adjNoReason: 'adj', inactiveAdj: 'adj', months: 'cycle', unknownType: 'unknownType', negStock: 'negStock', poOverdue: 'po', poPending: 'poPending', poShipLate: 'poLate', trackLate: 'shipLate', demurrage: 'shipDem', demurrageSoon: 'shipSoon', needTelex: 'shipTelex', transitBoth: 'units_transit' };
     return `
     <div class="page-head"><div><h1>فحوصات جودة البيانات</h1><div class="sub">راجعها قبل اعتماد الطلب. ✗ = يجب التصحيح، ⚠ = تنبيه للمراجعة.</div></div></div>
     ${res.blocking ? `<div class="banner bad">✗ يوجد ${res.blocking} فحص غير سليم</div>` : '<div class="banner ok">✓ كل الفحوصات الأساسية سليمة</div>'}
@@ -2495,6 +2495,7 @@
         <label class="f">تنبيه تأخر الشحنة بعد (يوم) من الوصول المتوقع<input class="inp" type="number" step="1" min="0" data-chg="set" data-k="shipLateDays" value="${esc(s.shipLateDays || 7)}"></label>
         <label class="f">مدة الشحن حتى الوصول (يوم) — الوصول المتوقع = الشحن الفعلي + هذي المدة<input class="inp" type="number" step="1" min="1" data-chg="set" data-k="shipTransitDays" value="${esc(s.shipTransitDays || 30)}"></label>
         <label class="f">نوع أوامر الشراء<select class="inp" data-chg="setBool" data-k="allPoForeign"><option value="1" ${s.allPoForeign !== false ? 'selected' : ''}>كلها استيراد خارجي (بالدولار ومراحل الشحن)</option><option value="0" ${s.allPoForeign === false ? 'selected' : ''}>فيها محلي (حسب نوع الصنف وCO)</option></select></label>
+        <label class="f" style="grid-column:span 2">مصدر تكلفة الصنف (يعتمد عليها قيمة الطلب والمخزون وبالطريق)<select class="inp" data-chg="set" data-k="costSource"><option value="stock" ${s.costSource !== 'lastPo' ? 'selected' : ''}>تكلفة المخزون (من تقرير المخزون)، وإذا ما فيه تكلفة تؤخذ التكلفة المرجعية</option><option value="lastPo" ${s.costSource === 'lastPo' ? 'selected' : ''}>آخر سعر شراء من أوامر الشراء (إذا موجود)، وإلا تكلفة المخزون ثم المرجعية</option></select></label>
         <label class="f" style="grid-column:span 2">خصم أوامر الشراء المفتوحة من الطلب كبضاعة بالطريق<select class="inp" data-chg="setBool" data-k="poAsTransit"><option value="0" ${!s.poAsTransit ? 'selected' : ''}>مقفل — أوامر الشراء للمتابعة والكاش فقط، والطلب يعتمد على البضاعة بالطريق اليدوية</option><option value="1" ${s.poAsTransit ? 'selected' : ''}>مفعّل — الكمية المتبقية في الأوامر المفتوحة تنخصم من الطلب تلقائيًا</option></select></label></div>
     </div>
 
@@ -3138,6 +3139,17 @@
       });
     },
     dataTabGo: el => { ui.dataTab = el.dataset.k; go('data'); },
+    fixLocalAsForeign: async () => {
+      const list = Object.values(db.po.orders).filter(E.isLocalLike);
+      if (!list.length) return toast('ما فيه أوامر للتحويل', 'ok');
+      const open = list.filter(o => o.status === 'open').length;
+      if (!await confirmBox(`${fmt(list.length)} أمر (منها ${fmt(open)} مفتوح) مركز تكلفتها «مركز عام» ومعلّمة كخارجي بالدولار، وما عليها شحن ولا سداد.<br>أحوّلها إلى <b>محلي بالريال</b>؟ (القيم تبقى كما هي، والعملة تتغير للريال). تؤخذ نسخة احتياطية قبل التحويل.`, { ok: 'نعم، حوّلها لمحلي' })) return;
+      await saveNow(); await api.snapshot('before-fix-local');
+      const base = ((db.currencies || [])[0] || {}).code || 'SAR';
+      for (const o of list) { o.local = true; o.currency = base; o.currencyManual = true; if (o.track && !(o.track.containers || []).length) delete o.track; }
+      log('تحويل ' + list.length + ' أمر محلي كان معلّم خارجي (دولار) إلى محلي بالريال');
+      commit(); await saveNow(); toast('تم تحويل ' + fmt(list.length) + ' أمر لمحلي', 'ok');
+    },
     transitJustify: async el => {
       const code = el.dataset.k, cur0 = (db.transitNotes || {})[code];
       const v = await promptBox('تبرير فرق «بالطريق» — ' + code, 'سبب الفرق (اترك فاضي لحذف التبرير)', cur0 ? cur0.note : '');
@@ -3164,12 +3176,12 @@
           ${T.noCost ? `<div class="banner warn">${fmt(T.noCost)} صنف بالطريق بدون تكلفة في المخزون (قيمته صفر في اللوحة).</div>` : ''}${T.noFactor ? `<div class="banner bad">${fmt(T.noFactor)} صنف فيه وحدة بدون معامل تحويل (ما انحسب).</div>` : ''}
           <div class="small">أكبر الفروقات (التقرير الكامل في ملف Excel):</div>
           <div class="small">${fmt(T.qtyGapOpen)} صنف فرق كمية بدون تبرير، و${fmt(T.valGapOpen)} صنف فرق تقييم بدون تبرير. أي فرق تبغى تعتمده اضغط «تبرير» وسجّل السبب.</div>
-          ${table('transitCmp', [{ k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'الصنف', cls: 'wrap' }, { k: 'unit', h: 'وحدة' }, { k: 'qty', h: 'كمية الأوامر', n: true, d: 0, v: r => r.qtyForeign + r.qtyLocal }, { k: 'qtyReport', h: 'كمية التقرير', n: true, d: 0 }, { k: 'valPrice', h: 'بسعر الشراء', n: true, d: 0 }, { k: 'valCost', h: 'بتكلفة الصنف', n: true, d: 0 }, { k: 'diff', h: 'الفرق', n: true, d: 0 }, { k: 'reason', h: 'السبب', cls: 'wrap' }, { k: 'jb', h: 'التبرير', nosort: true, f: r => (r.noted || ((Math.abs(r.qtyDiff) > 0.5) || Math.abs(r.diff) > Math.max(1000, 0.2 * r.valPrice))) ? `<button class="sm ${r.noted ? '' : 'primary'}" data-act="transitJustify" data-k="${esc(r.code)}">${r.noted ? '✎ ' + esc(r.note).slice(0, 30) : 'تبرير'}</button>` : '' }], c.rows.filter(r => r.noted || Math.abs(r.qtyDiff) > 0.5 || Math.abs(r.diff) > Math.max(1000, 0.2 * r.valPrice)), { short: true, nofilter: true, empty: 'لا توجد فروق' })}`,
+          ${table('transitCmp', [{ k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'الصنف', cls: 'wrap' }, { k: 'unit', h: 'وحدة' }, { k: 'qty', h: 'كمية الأوامر', n: true, d: 0, v: r => r.qtyForeign + r.qtyLocal }, { k: 'qtyReport', h: 'كمية التقرير', n: true, d: 0 }, { k: 'valPrice', h: 'بسعر الشراء', n: true, d: 0 }, { k: 'valCost', h: 'بتكلفة الصنف', n: true, d: 0 }, { k: 'diff', h: 'الفرق', n: true, d: 0 }, { k: 'costSrc', h: 'مصدر التكلفة' }, { k: 'reason', h: 'السبب', cls: 'wrap' }, { k: 'jb', h: 'التبرير', nosort: true, f: r => (r.noted || ((Math.abs(r.qtyDiff) > 0.5) || Math.abs(r.diff) > Math.max(1000, 0.2 * r.valPrice))) ? `<button class="sm ${r.noted ? '' : 'primary'}" data-act="transitJustify" data-k="${esc(r.code)}">${r.noted ? '✎ ' + esc(r.note).slice(0, 30) : 'تبرير'}</button>` : '' }], c.rows.filter(r => r.noted || Math.abs(r.qtyDiff) > 0.5 || Math.abs(r.diff) > Math.max(1000, 0.2 * r.valPrice)), { short: true, nofilter: true, empty: 'لا توجد فروق' })}`,
         foot: '<button class="primary" data-xl>تصدير Excel</button><button data-close>إغلاق</button>',
         onMount: mm => { mm.el.addEventListener('click', ev => { const b = ev.target.closest('[data-act="transitJustify"]'); if (b) ACT.transitJustify(b); }); mm.q('[data-xl]').onclick = () => exportSpec({ sheets: [
           { name: 'ملخص', title: 'مقارنة تقييم البضاعة بالطريق', subtitle: 'التاريخ ' + today() + (poOn ? '' : ' — خصم أوامر الشراء مقفل'), columns: [{ header: 'البند', key: 'k', width: 44 }, { header: 'القيمة', key: 'v', width: 18, fmt: '#,##0' }], rows: [
             { k: 'قيمة بالطريق في لوحة الطلب', v: Math.round(dash) }, { k: 'أوامر الشراء المفتوحة بسعر الشراء الفعلي', v: Math.round(T.valPrice) }, { k: 'نفس الأوامر بتكلفة الصنف', v: Math.round(T.valCost) }, { k: 'فرق التقييم (تكلفة − سعر)', v: Math.round(T.diff) }, { k: 'اليدوي بتكلفة الصنف', v: Math.round(T.valManual) }, { k: 'أصناف بدون تكلفة', v: T.noCost }, { k: 'أصناف وحدتها بلا معامل', v: T.noFactor }] },
-          { name: 'تفصيل الأصناف', title: 'تفصيل الفرق لكل صنف', columns: [{ header: 'رقم الصنف', key: 'code', width: 13 }, { header: 'الصنف', key: 'name', width: 40 }, { header: 'الوحدة الأساسية', key: 'unit', width: 12 }, { header: 'كمية خارجي', key: 'qtyForeign', width: 13, fmt: '#,##0.##' }, { header: 'كمية محلي', key: 'qtyLocal', width: 13, fmt: '#,##0.##' }, { header: 'كمية يدوي', key: 'qtyManual', width: 13, fmt: '#,##0.##' }, { header: 'سعر الوحدة (شراء)', key: 'unitPrice', width: 14, fmt: '#,##0.0000' }, { header: 'تكلفة الوحدة (مخزون)', key: 'unitCost', width: 14, fmt: '#,##0.0000' }, { header: 'القيمة بسعر الشراء', key: 'valPrice', width: 16, fmt: '#,##0' }, { header: 'القيمة بتكلفة الصنف', key: 'valCost', width: 16, fmt: '#,##0' }, { header: 'الفرق', key: 'diff', width: 14, fmt: '#,##0' }, { header: 'كمية التقرير', key: 'qtyReport', width: 13, fmt: '#,##0.##' }, { header: 'فرق الكمية', key: 'qtyDiff', width: 13, fmt: '#,##0.##' }, { header: 'السبب', key: 'reason', width: 40 }, { header: 'التبرير', key: 'note', width: 40 }, { header: 'الأوامر', key: 'orders', width: 40 }], rows: c.rows }
+          { name: 'تفصيل الأصناف', title: 'تفصيل الفرق لكل صنف', columns: [{ header: 'رقم الصنف', key: 'code', width: 13 }, { header: 'الصنف', key: 'name', width: 40 }, { header: 'الوحدة الأساسية', key: 'unit', width: 12 }, { header: 'كمية خارجي', key: 'qtyForeign', width: 13, fmt: '#,##0.##' }, { header: 'كمية محلي', key: 'qtyLocal', width: 13, fmt: '#,##0.##' }, { header: 'كمية يدوي', key: 'qtyManual', width: 13, fmt: '#,##0.##' }, { header: 'سعر الوحدة (شراء)', key: 'unitPrice', width: 14, fmt: '#,##0.0000' }, { header: 'تكلفة الوحدة (اللوحة)', key: 'unitCost', width: 14, fmt: '#,##0.0000' }, { header: 'مصدر التكلفة', key: 'costSrc', width: 14 }, { header: 'القيمة بسعر الشراء', key: 'valPrice', width: 16, fmt: '#,##0' }, { header: 'القيمة بتكلفة الصنف', key: 'valCost', width: 16, fmt: '#,##0' }, { header: 'الفرق', key: 'diff', width: 14, fmt: '#,##0' }, { header: 'كمية التقرير', key: 'qtyReport', width: 13, fmt: '#,##0.##' }, { header: 'فرق الكمية', key: 'qtyDiff', width: 13, fmt: '#,##0.##' }, { header: 'السبب', key: 'reason', width: 40 }, { header: 'التبرير', key: 'note', width: 40 }, { header: 'الأوامر', key: 'orders', width: 40 }], rows: c.rows }
         ] }, 'مقارنة-تقييم-بالطريق-' + today()); }
       });
     },
@@ -3225,6 +3237,7 @@
       else if (k === 'po') { ui.poTab = 'orders'; go('po'); }
       else if (k === 'poLate' || k === 'shipLate' || k === 'shipDem' || k === 'shipSoon' || k === 'shipTelex' || k === 'poPending') { ui.poTab = 'orders'; if (k === 'poPending') ACT.fonly({ dataset: { g: 'main', v: 'بانتظار الاعتماد' } }); else ACT.fonly({ dataset: { g: 'alert', v: { poLate: 'تأخر الشحن', shipLate: 'متأخر في مرحلته', shipDem: 'غرامة حاويات', shipSoon: 'قربت أيام السماح', shipTelex: 'مطلوب تلكس' }[k] } }); }
       else if (k === 'tcmp') ACT.transitCompare();
+      else if (k === 'fixLocal') ACT.fixLocalAsForeign();
       else if (k === 'auto') reviewAuto();
       else if (k === 'noCost') { Object.assign(ui.f.items, { flag: 'بدون تكلفة', active: 'الكل', type: 'الكل', group: 'الكل', q: '' }); go('items'); }
       else if (k === 'unknownType') { Object.assign(ui.f.items, { flag: 'نوع غير معروف', active: 'الكل', type: 'الكل', group: 'الكل', q: '' }); go('items'); }
