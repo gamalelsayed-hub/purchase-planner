@@ -881,7 +881,7 @@
     { k: 'suggested', h: 'الطلب المقترح', n: true },
     { k: 'delta', h: 'تعديل (+/−)', n: true, f: r => ui.printing ? (r.delta ? fmt(r.delta, 2) : '') : `<input class="cell-input" type="number" step="any" id="adj_${esc(r.code)}" data-chg="adj" data-code="${esc(r.code)}" value="${r.delta || ''}">` },
     { k: 'final', h: 'الطلب النهائي', n: true, f: r => `<b>${fmt(r.final)}</b>` },
-    { k: 'costP', h: 'تكلفة الوحدة', n: true, v: r => r.cost * r.pf, d: 2 },
+    { k: 'costP', h: 'تكلفة الوحدة (للطلب)', n: true, v: r => r.orderCost * r.pf, d: 2 },
     { k: 'coverageAfter', h: 'التغطية بعد الطلب (شهر)', n: true, d: 1 },
     { k: 'orderValue', h: 'قيمة الطلب', n: true, f: r => money(r.orderValue) },
     { k: 'reason', h: 'سبب التعديل', f: r => ui.printing ? esc(r.reason) : `<input class="cell-input wide" id="rsn_${esc(r.code)}" data-chg="reason" data-code="${esc(r.code)}" value="${esc(r.reason)}" ${r.delta || r.reason ? '' : 'placeholder="—"'}>` },
@@ -2495,7 +2495,7 @@
         <label class="f">تنبيه تأخر الشحنة بعد (يوم) من الوصول المتوقع<input class="inp" type="number" step="1" min="0" data-chg="set" data-k="shipLateDays" value="${esc(s.shipLateDays || 7)}"></label>
         <label class="f">مدة الشحن حتى الوصول (يوم) — الوصول المتوقع = الشحن الفعلي + هذي المدة<input class="inp" type="number" step="1" min="1" data-chg="set" data-k="shipTransitDays" value="${esc(s.shipTransitDays || 30)}"></label>
         <label class="f">نوع أوامر الشراء<select class="inp" data-chg="setBool" data-k="allPoForeign"><option value="1" ${s.allPoForeign !== false ? 'selected' : ''}>كلها استيراد خارجي (بالدولار ومراحل الشحن)</option><option value="0" ${s.allPoForeign === false ? 'selected' : ''}>فيها محلي (حسب نوع الصنف وCO)</option></select></label>
-        <label class="f" style="grid-column:span 2">مصدر تكلفة الصنف (يعتمد عليها قيمة الطلب والمخزون وبالطريق)<select class="inp" data-chg="set" data-k="costSource"><option value="stock" ${s.costSource !== 'lastPo' ? 'selected' : ''}>تكلفة المخزون (من تقرير المخزون)، وإذا ما فيه تكلفة تؤخذ التكلفة المرجعية</option><option value="lastPo" ${s.costSource === 'lastPo' ? 'selected' : ''}>آخر سعر شراء من أوامر الشراء (إذا موجود)، وإلا تكلفة المخزون ثم المرجعية</option></select></label>
+        <label class="f" style="grid-column:span 2">مصدر تكلفة الطلب (يخص «قيمة الطلب» فقط — المخزون وبالطريق دائمًا بالتكلفة الدفترية)<select class="inp" data-chg="set" data-k="costSource"><option value="stock" ${s.costSource !== 'lastPo' ? 'selected' : ''}>التكلفة الدفترية (تكلفة المخزون، وإلا المرجعية)</option><option value="lastPo" ${s.costSource === 'lastPo' ? 'selected' : ''}>آخر سعر شراء من أوامر الشراء (إذا موجود)، وإلا التكلفة الدفترية</option></select></label>
         <label class="f" style="grid-column:span 2">خصم أوامر الشراء المفتوحة من الطلب كبضاعة بالطريق<select class="inp" data-chg="setBool" data-k="poAsTransit"><option value="0" ${!s.poAsTransit ? 'selected' : ''}>مقفل — أوامر الشراء للمتابعة والكاش فقط، والطلب يعتمد على البضاعة بالطريق اليدوية</option><option value="1" ${s.poAsTransit ? 'selected' : ''}>مفعّل — الكمية المتبقية في الأوامر المفتوحة تنخصم من الطلب تلقائيًا</option></select></label></div>
     </div>
 
@@ -2780,7 +2780,7 @@
     return rows.map((r, i) => ({
       i: i + 1, code: r.code, name: r.name, mainItem: r.mainItem, type: r.type, group: r.group, cls: r.cls, unit: r.purchaseUnit,
       avg: +(r.avg / r.pf).toFixed(2), stock: +(r.stock / r.pf).toFixed(2), transit: +(r.transit / r.pf).toFixed(2), max: +(r.maxLevel / r.pf).toFixed(2),
-      suggested: r.suggested, delta: r.delta || null, final: r.final, cost: +(r.cost * r.pf).toFixed(4), coverage: r.coverageAfter == null ? null : +r.coverageAfter.toFixed(2),
+      suggested: r.suggested, delta: r.delta || null, final: r.final, cost: +(r.orderCost * r.pf).toFixed(4), coverage: r.coverageAfter == null ? null : +r.coverageAfter.toFixed(2),
       value: +r.orderValue.toFixed(2), reason: r.reason, approve: ''
     }));
   }
@@ -2960,7 +2960,7 @@
           const lines = res.rows.filter(r => r.final > 0 || r.delta !== 0).map(r => ({
             code: r.code, name: r.name, mainItem: r.mainItem, type: r.type, group: r.group, cls: r.cls, purchaseUnit: r.purchaseUnit, pf: r.pf,
             avg: r.avg, std: r.std, stock: r.stock, transit: r.transit, maxLevel: r.maxLevel, suggested: r.suggested, delta: r.delta, reason: r.reason,
-            final: r.final, cost: r.cost, orderValue: r.orderValue, coverageAfter: r.coverageAfter, lead: r.lead, extraMonths: r.extraMonths, service: r.service
+            final: r.final, cost: r.orderCost, orderValue: r.orderValue, coverageAfter: r.coverageAfter, lead: r.lead, extraMonths: r.extraMonths, service: r.service
           }));
           const entry = {
             id: 'A' + Date.now(), orderMonth: res.orderMonth, months: res.months, stockDate: db.stock.date, approvedAt: nowStamp(),
@@ -2984,7 +2984,7 @@
     return a.lines.map((r, i) => ({
       i: i + 1, code: r.code, name: r.name, mainItem: r.mainItem, type: r.type, group: r.group, cls: r.cls, unit: r.purchaseUnit,
       avg: +(r.avg / r.pf).toFixed(2), stock: +(r.stock / r.pf).toFixed(2), transit: +(r.transit / r.pf).toFixed(2), max: +(r.maxLevel / r.pf).toFixed(2),
-      suggested: r.suggested, delta: r.delta || null, final: r.final, cost: +(r.cost * r.pf).toFixed(4), coverage: r.coverageAfter == null ? null : +r.coverageAfter.toFixed(2),
+      suggested: r.suggested, delta: r.delta || null, final: r.final, cost: +(r.orderCost * r.pf).toFixed(4), coverage: r.coverageAfter == null ? null : +r.coverageAfter.toFixed(2),
       value: +r.orderValue.toFixed(2), reason: r.reason, approve: ''
     })).sort((x, y) => y.value - x.value).map((r, i) => Object.assign(r, { i: i + 1 }));
   }

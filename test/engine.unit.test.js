@@ -578,7 +578,7 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   d19.po.orders.B = { no: 'B', status: 'open', poDate: '2026-03-01', currency: 'USD', lines: [{ code: 'K1', qty: 10, remaining: 10, value: 200, unit: 'كرتون' }], payments: [], flags: [] };
   let r = E.compute(d19).rows[0]; close(r.cost, 9, 'مرجعية'); assert.strictEqual(r.costSrc, 'مرجعية');
   d19.stock.rows = [{ code: 'K1', unit: 'حبه', qty: 5, cost: 4 }]; r = E.compute(d19).rows[0]; close(r.cost, 4, 'مخزون'); assert.strictEqual(r.costSrc, 'تكلفة المخزون');
-  d19.settings.costSource = 'lastPo'; r = E.compute(d19).rows[0]; close(r.cost, 200 / 10 * 3.75 / 10, 'آخر شراء (الأحدث) بالحبة والريال'); assert.strictEqual(r.costSrc, 'آخر سعر شراء');
+  d19.settings.costSource = 'lastPo'; r = E.compute(d19).rows[0]; close(r.orderCost, 200 / 10 * 3.75 / 10, 'آخر شراء (الأحدث) بالحبة والريال'); assert.strictEqual(r.orderCostSrc, 'آخر سعر شراء'); close(r.cost, 4, 'الدفترية ما تتأثر'); close(r.stockValue, 5 * 4, 'المخزون بالدفترية');
 }
 
 // أمر محلي مستورد كخارجي ← فحص

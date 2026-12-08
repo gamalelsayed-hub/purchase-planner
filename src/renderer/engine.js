@@ -289,7 +289,7 @@
     }
 
     // آخر سعر شراء لكل صنف (بالوحدة الأساسية وبعملة الأساس) من أحدث أمر (حسب تاريخ الأمر) له سعر
-    const lastPoPrice = new Map(), costSrc = new Array(n).fill('');
+    const lastPoPrice = new Map(), costSrc = new Array(n).fill(''), orderCost = new Array(n).fill(0), orderSrc = new Array(n).fill('');
     if (s.costSource === 'lastPo') {
       const seen = new Map();
       for (const o of Object.values((db.po && db.po.orders) || {})) {
@@ -314,10 +314,12 @@
       total6[i] = sum;
       avg[i] = mean;
       std[i] = m > 1 ? Math.sqrt(v / (m - 1)) : 0;
-      const lp = s.costSource === 'lastPo' ? lastPoPrice.get(items[i].code) : null;
-      if (lp > 0) { cost[i] = lp; costSrc[i] = 'آخر سعر شراء'; }
-      else if (stockCostCnt[i] > 0) { cost[i] = stockCostSum[i] / stockCostCnt[i]; costSrc[i] = 'تكلفة المخزون'; }
+      // التكلفة الدفترية (المخزون ثم المرجعية): للمخزون وبالطريق والحد الأقصى والتصنيف
+      if (stockCostCnt[i] > 0) { cost[i] = stockCostSum[i] / stockCostCnt[i]; costSrc[i] = 'تكلفة المخزون'; }
       else { cost[i] = num(items[i].refCost); costSrc[i] = cost[i] > 0 ? 'مرجعية' : ''; }
+      // تكلفة الطلب فقط: آخر سعر شراء إذا اخترته وموجود، وإلا نفس الدفترية
+      const lp = s.costSource === 'lastPo' ? lastPoPrice.get(items[i].code) : null;
+      if (lp > 0) { orderCost[i] = lp; orderSrc[i] = 'آخر سعر شراء'; } else { orderCost[i] = cost[i]; orderSrc[i] = costSrc[i]; }
       value6[i] = Math.max(sum, 0) * cost[i];
     }
     const scope = items.map(it => s.classifyScope === 'active' ? it.active !== false : true);
@@ -380,7 +382,7 @@
         stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], transitLocal: transitLoc[i], transitLocalValue: transitLoc[i] * cost[i], available,
         stockRows: stockRowsCnt[i], transitRows: transitRowsCnt[i],
         suggested, delta, reason: a.reason || '', final, finalBase,
-        costSrc: costSrc[i], orderValue: finalBase * cost[i], stockValue: stockQty[i] * cost[i], transitValue: transitQty[i] * cost[i], maxValue: maxLevel * cost[i],
+        costSrc: costSrc[i], orderCost: orderCost[i], orderCostSrc: orderSrc[i], orderValue: finalBase * orderCost[i], stockValue: stockQty[i] * cost[i], transitValue: transitQty[i] * cost[i], maxValue: maxLevel * cost[i],
         coverage: avg[i] > 0 ? available / avg[i] : null,
         coverageAfter: avg[i] > 0 ? (available + finalBase) / avg[i] : null,
         status: !active ? (delta > 0 ? 'موقوف + تعديل' : 'موقوف') : (final > 0 ? 'يطلب' : 'لا يطلب'),
