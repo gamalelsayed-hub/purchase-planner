@@ -541,6 +541,9 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.strictEqual(d17.po.orders['7001'].lines[0].remaining, 60); assert.strictEqual(d17.po.orders['7001'].local, true); assert.strictEqual(d17.po.orders['7001'].currency, 'SAR');
   assert.strictEqual(d17.po.orders['7002'].status, 'received');
   assert.ok(!E.isForeign(d17, d17.po.orders['7001']));
+  assert.deepStrictEqual(I.localConflicts(d17, recs), ['7003']);
+  { const dc = JSON.parse(JSON.stringify(d17)); const rc = I.applyLocalPOs(dc, recs, { date: '2026-12-09', convert: true }); assert.deepStrictEqual(rc.converted, ['7003']); assert.ok(dc.po.orders['7003'].local); assert.strictEqual(dc.po.orders['7003'].lines[0].remaining, 10);
+    dc.po.orders['7002'] = null; delete dc.po.orders['7002']; dc.po.orders['7003'].local = false; dc.po.orders['7003'].blNo = 'BL7'; const rs = I.applyLocalPOs(dc, recs, { date: '2026-12-09', convert: true }); assert.ok(rs.conflicts.includes('7003') && !dc.po.orders['7003'].local, 'أمر عليه بوليصة ما يتحول'); }
   // الاستيراد الخارجي ما يلمس المحلي ولا يقفله
   const foreign = [['رقم الأمر', 'رقم الصنف', 'كمية امر الشراء', 'كمية الفاتورة', 'الكمية المتبقية'], [7001, 'L1', 100, 0, 100]];
   const fh = I.detectHeader(foreign, 'po'); const fr = I.applyPOs(d17, I.rowsToRecords(foreign, fh.row, fh.map, 'poNo'), { date: '2026-12-08' });

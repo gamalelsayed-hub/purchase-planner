@@ -2663,11 +2663,14 @@
           if (kind === 'poLocal') {
             const recs0 = I.rowsToRecords(sheets[st.si].rows, st.det.row, st.det.map, 'poNo');
             if (!recs0.length) return toast('لا توجد أسطر صالحة', 'bad');
+            const cf = I.localConflicts(db, recs0);
+            let convert = false;
+            if (cf.length) convert = await confirmBox(`${fmt(cf.length)} أمر من الملف موجودين عندك كأوامر «خارجية» (دخلوا قبل من تقرير الخارجي):<br><span class="small">${cf.slice(0, 40).map(esc).join('، ')}${cf.length > 40 ? '…' : ''}</span><br>هل تبغاهم يصيرون <b>محلي</b>؟ (اللي عليه بوليصة أو حاويات أو تاريخ شحن فعلي يبقى خارجي). لو ضغطت «إلغاء» يبقون خارجي والباقي يُستورد.`, { ok: 'نعم، حوّلهم لمحلي' });
             await saveNow(); await api.snapshot('before-import-poLocal');
-            const r = I.applyLocalPOs(db, recs0, { date: m.q('#w_date').value, user: ui.user.name, file: wb.name });
-            const msg = `أوامر شراء محلية: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — بالطريق ${fmt(r.open)} — وصل ${fmt(r.closed.length + r.completed.length)}${r.conflicts.length ? ' — تعارض ' + fmt(r.conflicts.length) : ''}`;
+            const r = I.applyLocalPOs(db, recs0, { date: m.q('#w_date').value, user: ui.user.name, file: wb.name, convert });
+            const msg = `أوامر شراء محلية: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — بالطريق ${fmt(r.open)} — وصل ${fmt(r.closed.length + r.completed.length)}${r.converted.length ? ' — تحوّل لمحلي ' + fmt(r.converted.length) : ''}${r.conflicts.length ? ' — بقي خارجي ' + fmt(r.conflicts.length) : ''}`;
             log(msg); m.close(); ui.page = 'po'; ui.poTab = 'orders'; commit(); await saveNow();
-            modal({ title: 'نتيجة استيراد الأوامر المحلية', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${r.conflicts.length ? `<div class="banner bad">ما استوردتها لأن رقمها موجود عندك كأمر خارجي (ما غيّرت نوعه): ${r.conflicts.map(esc).join('، ')}</div>` : ''}${r.added && r.added.length ? `<div class="banner warn">${fmt(r.added.length)} صنف غير موجود أُضيف كـ «غير مصنف».</div>` : ''}`, foot: '<button class="primary" data-close>تم</button>' });
+            modal({ title: 'نتيجة استيراد الأوامر المحلية', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${r.converted.length ? `<div class="banner ok">تحوّلت لمحلي: ${r.converted.map(esc).join('، ')}</div>` : ''}${r.conflicts.length ? `<div class="banner bad">بقيت خارجي ولم تُستورد كمحلي (قرارك أو عليها شحن فعلي): ${r.conflicts.map(esc).join('، ')}</div>` : ''}${r.added && r.added.length ? `<div class="banner warn">${fmt(r.added.length)} صنف غير موجود أُضيف كـ «غير مصنف».</div>` : ''}`, foot: '<button class="primary" data-close>تم</button>' });
             return;
           }
           if (kind === 'po' || kind === 'poPay') {
