@@ -509,4 +509,17 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.deepStrictEqual(d15.po.orders.P8.track.containers.map(c => c.no), ['CICU6391871']);
 }
 
+// معاملات الوحدات من الإكسيل
+{
+  const d16 = E.emptyDb();
+  d16.items.push({ code: 'U1', name: 'صنف 1', baseUnit: 'علبه', units: [], type: 'مصنع', group: 'ع', active: true });
+  d16.items.push({ code: 'U2', name: 'صنف 2', baseUnit: 'حبه', units: [{ name: 'كيس', factor: 20 }], type: 'مصنع', group: 'ع', active: true });
+  assert.strictEqual(I.parseFactor('=1/100'), 0.01); assert.strictEqual(I.parseFactor('0.5'), 0.5); assert.strictEqual(I.parseFactor('١٢'), 12); assert.ok(isNaN(I.parseFactor('abc')));
+  const rows = [['رقم الصنف', 'اسم الصنف', 'الوحدة الأساسية', 'الوحدة الواردة', 'معامل التحويل'], ['U1', 'x', 'علبه', 'حبه', 0.01], ['U2', 'x', 'حبه', 'كيس', 36], ['U2', 'x', 'حبه', 'كرتون', ''], ['U2', 'x', 'حبه', 'درزن', 'abc'], ['U3', 'x', 'حبه', 'حبه', 1], ['U1', 'x', 'علبه', 'علبة', 1]];
+  const dh = I.detectHeader(rows, 'unitFactors'); const recs = I.rowsToRecords(rows, dh.row, dh.map, 'code');
+  const r = I.applyUnitFactors(d16, recs);
+  assert.strictEqual(r.added.length, 1); assert.strictEqual(r.updated.length, 1); assert.strictEqual(r.blank, 1); assert.strictEqual(r.invalid.length, 1); assert.strictEqual(r.notFound.length, 1); assert.strictEqual(r.isBase, 1);
+  assert.strictEqual(E.unitFactor(d16.items[0], 'حبه'), 0.01); assert.strictEqual(E.unitFactor(d16.items[1], 'كيس'), 36);
+}
+
 console.log('✓ all engine unit tests passed');

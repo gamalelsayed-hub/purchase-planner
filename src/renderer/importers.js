@@ -11,6 +11,16 @@
 
   // تعريف الحقول لكل نوع استيراد: key, label, aliases, required
   const KINDS = {
+    // معاملات الوحدات: ملف «الوحدات غير المعرّفة» بعد ما تكتب فيه عمود معامل التحويل (1 وحدة واردة = كم وحدة أساسية)
+    unitFactors: {
+      title: 'معاملات الوحدات',
+      fields: [
+        { key: 'code', label: 'رقم الصنف', aliases: ['رقم الصنف', 'كود الصنف', 'الكود', 'code'], required: true },
+        { key: 'unit', label: 'الوحدة الواردة', aliases: ['الوحدة الواردة', 'الوحدة', 'وحدة', 'unit'], required: true },
+        { key: 'factor', label: 'معامل التحويل', aliases: ['معامل التحويل', 'المعامل', 'معامل', 'factor'], required: true },
+        { key: 'base', label: 'الوحدة الأساسية', aliases: ['الوحدة الأساسية', 'الوحدة الاساسية', 'base'] }
+      ]
+    },
     items: {
       title: 'الأصناف',
       fields: [
@@ -242,6 +252,36 @@
   }
 
   // ---------- تطبيق الاستيراد ----------
+  // «0.01» أو «=1/100» أو «1/100» أو أرقام عربية ← رقم (NaN لو ما فهمناه)
+  function parseFactor(v) {
+    if (typeof v === 'number') return v;
+    const s = String(v == null ? '' : v).normalize('NFKC').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/^=/, '').replace(/[٫,،]/g, '.').replace(/\s+/g, '');
+    if (s === '') return NaN;
+    const m = s.match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/); if (m) return +m[1] / +m[2];
+    return /^\d+(\.\d+)?$/.test(s) ? +s : NaN;
+  }
+  // يضيف الوحدة للصنف بمعاملها. الوحدة الموجودة بنفس المعامل ما تتغير، وبمعامل ثاني تتحدّث. الفاضي يتجاهل.
+  function applyUnitFactors(db, recs) {
+    const E = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.Engine;
+    const res = { rows: 0, added: [], updated: [], same: 0, blank: 0, invalid: [], notFound: [], isBase: 0 };
+    for (const r of recs) {
+      res.rows++;
+      const it = db.items.find(i => i.code === r.code);
+      if (!it) { res.notFound.push(r.code); continue; }
+      const unit = String(r.unit == null ? '' : r.unit).trim();
+      if (!unit) { res.blank++; continue; }
+      if (r.factor == null || String(r.factor).trim() === '') { res.blank++; continue; }
+      const f = parseFactor(r.factor);
+      if (!(f > 0) || !isFinite(f)) { res.invalid.push(r.code + ' (' + unit + '): ' + r.factor); continue; }
+      if (E.normUnit(unit) === E.normUnit(it.baseUnit)) { res.isBase++; continue; }
+      it.units = it.units || [];
+      const ex = it.units.find(x => E.normUnit(x.name) === E.normUnit(unit));
+      if (!ex) { it.units.push({ name: unit, factor: f }); res.added.push(r.code + ' ' + unit + '=' + +f.toFixed(6)); }
+      else if (Math.abs(num(ex.factor) - f) > 1e-9) { res.updated.push(r.code + ' ' + unit + ': ' + num(ex.factor) + ' ← ' + +f.toFixed(6)); ex.factor = f; }
+      else res.same++;
+    }
+    return res;
+  }
   function applyItems(db, recs, mode) {
     // mode: 'merge' (تحديث الموجود + إضافة الجديد) | 'addOnly'
     const idx = new Map(db.items.map((it, i) => [it.code, i]));
@@ -952,7 +992,7 @@
     if (/يورو|eur/i.test(t)) return 'EUR';
     return '';
   }
-  const Importers = { fixMergedContainers, splitContainers, applyVouchers, voucherPlan, applyDocs, docsVal, FLAG_COLS, parseClearerPdf, defaultClearerForm, isClearerReport, parseClearerReport, DEFAULT_CLEARER_MAP, applyTrack, mapTrackStatus, currencyFromHeader, KINDS, applyPOs, applyPOPay, toDate, curCode, detectHeader, rowsToRecords, applyItems, applySales, applyStock, applyTransit, autoAddItems, importLegacy, isLegacyWorkbook, syncGroups, parseActive };
+  const Importers = { fixMergedContainers, splitContainers, applyVouchers, voucherPlan, applyDocs, docsVal, applyUnitFactors, parseFactor, FLAG_COLS, parseClearerPdf, defaultClearerForm, isClearerReport, parseClearerReport, DEFAULT_CLEARER_MAP, applyTrack, mapTrackStatus, currencyFromHeader, KINDS, applyPOs, applyPOPay, toDate, curCode, detectHeader, rowsToRecords, applyItems, applySales, applyStock, applyTransit, autoAddItems, importLegacy, isLegacyWorkbook, syncGroups, parseActive };
   if (typeof module !== 'undefined' && module.exports) module.exports = Importers;
   else root.Importers = Importers;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -431,13 +431,13 @@
     else { const p = PERMS.find(x => x[0] === perm); toast('لا تملك صلاحية: ' + (p ? p[1] : perm), 'bad'); }
   }
   const PERM = {
-    newItem: 'items', bulkEdit: 'items', defineUnit: 'items',
+    newItem: 'items', bulkEdit: 'items', defineUnit: 'items', importUnits: 'items',
     delMonth: 'import_data', clearTransit: 'import_data', delTransit: 'import_data', addTransit: 'import_data',
     importLegacy: 'data_admin', restoreBackup: 'data_admin', resetAll: 'data_admin', archDel: 'data_admin', chooseShared: 'data_admin', resetDataDir: 'data_admin',
     approve: 'approve',
     addType: 'settings', delType: 'settings', addExc: 'settings', delExc: 'settings', addGroup: 'settings', renGroup: 'settings', delGroup: 'settings',     addCur: 'settings', delCur: 'settings', addWh: 'settings', delWh: 'settings', stgMove: 'settings', stgDel: 'settings', stgAdd: 'settings', stgReset: 'settings', cformAdd: 'settings', cformDel: 'settings', cformReset: 'settings', tplTrack: 'export', partyAdd: 'shipping', partyDel: 'shipping', partyMap: 'shipping', shipNext: 'shipping',
     addUser: 'users', editUser: 'users',
-    pgExcel: 'export', pgPdf: 'export', pgPrint: 'export', tpl: 'export', tplItemsFull: 'export', exportBackup: 'export',
+    pgExcel: 'export', pgPdf: 'export', pgPrint: 'export', checkExport: 'export', tpl: 'export', tplItemsFull: 'export', exportBackup: 'export',
     poReceive: 'po_import', poReopen: 'po_import', clearManualTransit: 'import_data', poQuickRecv: 'po_import', poQuickShip: 'po_import', poQuickPay: 'po_payments', poNew: 'po_payments', ratesOk: 'settings'
   };
   const CHG_PERM = { wh: 'settings', cform: 'settings', cformList: 'settings', stg: 'settings', party: 'shipping', adj: 'adjust', reason: 'adjust', stockDate: 'import_data', set: 'settings', setBool: 'settings', setPct: 'settings', type: 'settings', cls: 'settings', exc: 'settings', cur: 'settings' };
@@ -1014,6 +1014,16 @@
   }
 
   // ---------- الفحوصات ----------
+  // لكل فحص مشكلته في البيانات: زر «تصدير للتعبئة» (الأسطر المشكلة في ملف إكسيل تعبّيه) وزر «استيراد» للملف المناسب
+  const CHECK_FIX = {
+    salesUnit: { imp: 'units', exp: 'units' }, stockUnit: { imp: 'units', exp: 'units' }, transitUnit: { imp: 'units', exp: 'units' },
+    missingItem: { imp: 'items' }, autoAdded: { imp: 'items', exp: 'items' }, unknownType: { imp: 'items', exp: 'items' }, noCost: { imp: 'items', exp: 'items' },
+    months: { imp: 'sales' }, negSales: { imp: 'sales' }, noStockDate: { imp: 'stock' }, negStock: { imp: 'stock' }, stockDup: { imp: 'stock' },
+    transitDup: { imp: 'transit' }, transitBoth: { imp: 'transit' },
+    trackLate: { imp: 'track' }, demurrage: { imp: 'track' }, demurrageSoon: { imp: 'track' }, needTelex: { imp: 'track' },
+    poShipLate: { imp: 'docs', exp: 'docs' }, poOverdue: { imp: 'po' }
+  };
+  const IMP_LABEL = { units: 'معاملات الوحدات', items: 'الأصناف', sales: 'المبيعات', stock: 'المخزون', transit: 'بالطريق', track: 'تحديث المخلّص', docs: 'استلام الأوراق', po: 'أوامر الشراء' };
   PAGES.checks = function () {
     const links = { salesUnit: 'units', stockUnit: 'units', transitUnit: 'units', autoAdded: 'auto', noCost: 'noCost', adjNoReason: 'adj', inactiveAdj: 'adj', months: 'cycle', unknownType: 'unknownType', negStock: 'negStock', poOverdue: 'po', poPending: 'poPending', poShipLate: 'poLate', trackLate: 'shipLate', demurrage: 'shipDem', demurrageSoon: 'shipSoon', needTelex: 'shipTelex', transitBoth: 'units_transit' };
     return `
@@ -1024,7 +1034,8 @@
       { k: 'ok', h: 'النتيجة', nosort: true, f: r => r.ok ? '<span class="mark ok">✓</span>' : r.sev === 'x' ? '<span class="mark bad">✗</span>' : '<span class="mark warn">⚠</span>' },
       { k: 'title', h: 'الفحص', nosort: true }, { k: 'count', h: 'العدد', n: true, nosort: true },
       { k: 'where', h: 'أين تراجع', nosort: true, cls: 'wrap' }, { k: 'why', h: 'ليش مهم', nosort: true, cls: 'wrap' },
-      { k: 'go', h: '', nosort: true, f: r => !r.ok && links[r.id] ? `<button class="sm" data-act="checkGo" data-k="${links[r.id]}">عرض</button>` : '' }
+      { k: 'go', h: '', nosort: true, f: r => !r.ok && links[r.id] ? `<button class="sm" data-act="checkGo" data-k="${links[r.id]}">عرض</button>` : '' },
+      { k: 'fix', h: 'إصلاح بملف', nosort: true, f: r => { const x = CHECK_FIX[r.id]; return !r.ok && x ? `${x.exp ? `<button class="sm" data-act="checkExport" data-id="${r.id}" title="الأسطر المشكلة في ملف إكسيل تعبّيه وتستورده">⬇ تصدير للتعبئة</button> ` : ''}<button class="sm primary" data-act="checkImport" data-id="${r.id}">⬆ استيراد ${esc(IMP_LABEL[x.imp])}</button>` : ''; } }
     ], res.checks, { nofilter: true, short: true })}</div>`;
   };
 
@@ -1273,8 +1284,8 @@
   }
   function dataUnits() {
     const rows = unitIssueGroups();
-    return `<div class="card"><div class="hint">أسطر بوحدة غير معرّفة للصنف لا تدخل الحساب. عرّف الوحدة بمعامل التحويل للوحدة الأساسية (مثال: الوحدة الأساسية حبة، والسطر بالكرتون = 24 حبة) أو صحّح البيانات من المصدر.</div></div>
-      ${table('unitsT', [{ k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'اسم الصنف', cls: 'wrap' }, { k: 'base', h: 'الوحدة الأساسية' }, { k: 'unit', h: 'الوحدة الواردة' }, { k: 'sheets', h: 'المصدر' }, { k: 'rows', h: 'الأسطر', n: true },
+    return `<div class="card"><div class="toolbar no-print"><button class="sm primary" data-act="importUnits" title="ملف «الوحدات غير المعرّفة» بعد ما تكتب معامل التحويل في عموده">⬆ استيراد معاملات الوحدات (Excel)</button><span class="small">صدّر الجدول Excel ← اكتب «معامل التحويل» (1 وحدة واردة = كم وحدة أساسية، ويقبل 0.01 أو =1/100) ← استورده هنا</span></div><div class="hint">أسطر بوحدة غير معرّفة للصنف لا تدخل الحساب. عرّف الوحدة بمعامل التحويل للوحدة الأساسية (مثال: الوحدة الأساسية حبة، والسطر بالكرتون = 24 حبة) أو صحّح البيانات من المصدر.</div></div>
+      ${table('unitsT', [{ k: 'code', h: 'رقم الصنف' }, { k: 'name', h: 'اسم الصنف', cls: 'wrap' }, { k: 'base', h: 'الوحدة الأساسية' }, { k: 'unit', h: 'الوحدة الواردة' }, { k: 'sheets', h: 'المصدر' }, { k: 'rows', h: 'الأسطر', n: true }, { k: 'factor', h: 'معامل التحويل', nosort: true, v: () => '', f: () => '<span class="muted">—</span>' },
         { k: 'fix', h: '', nosort: true, f: r => `<button class="sm primary" data-act="defineUnit" data-code="${esc(r.code)}" data-unit="${esc(r.unit)}">تعريف الوحدة</button> <button class="sm" data-act="editItemBtn" data-code="${esc(r.code)}">فتح الصنف</button>` }], rows, { empty: '✓ كل الوحدات معرّفة' })}`;
   }
 
@@ -3133,6 +3144,31 @@
     exportCalc: () => exportCalc(),
     exportSales: () => exportSales(),
     dataTab: el => { ui.dataTab = el.dataset.k; render(); },
+    checkImport: el => {
+      const x = CHECK_FIX[el.dataset.id]; if (!x) return;
+      const need = x.imp === 'units' ? 'items' : IMPORT_PERM[x.imp]; if (need && !can(need)) return deny(need);
+      if (x.imp === 'units') return ACT.importUnits();
+      startImport(x.imp);
+    },
+    checkExport: el => {
+      const id = el.dataset.id, x = CHECK_FIX[id]; if (!x || !x.exp) return;
+      if (x.exp === 'units') {
+        const rows = unitIssueGroups().map(g => ({ code: g.code, name: g.name, base: g.base || '', unit: g.unit, sheets: g.sheets, rows: g.rows, factor: '' }));
+        if (!rows.length) return toast('ما فيه وحدات غير معرّفة', 'ok');
+        return exportSpec({ sheets: [{ name: 'وحدات غير معرفة', title: 'وحدات غير معرفة' + (db.settings.companyName ? ' — ' + db.settings.companyName : ''), subtitle: 'اكتب «معامل التحويل» = كم وحدة أساسية في الوحدة الواردة (مثال: علبة أساسية والوارد حبة ← 0.01 أو =1/100) ثم استورد الملف من الفحوصات',
+          columns: [{ header: 'رقم الصنف', key: 'code', width: 14 }, { header: 'اسم الصنف', key: 'name', width: 40 }, { header: 'الوحدة الأساسية', key: 'base', width: 14 }, { header: 'الوحدة الواردة', key: 'unit', width: 14 }, { header: 'المصدر', key: 'sheets', width: 18 }, { header: 'الأسطر', key: 'rows', width: 10 }, { header: 'معامل التحويل', key: 'factor', width: 16, input: true }], rows }] }, 'وحدات-غير-معرفة-' + today());
+      }
+      if (x.exp === 'docs') return exportSpec(docsTemplateSpec(), 'استلام-الأوراق-' + today());
+      if (x.exp === 'items') {
+        const rmap = new Map(res.rows.map(r => [r.code, r]));
+        const pred = { autoAdded: it => it.autoAdded, unknownType: it => !db.types.some(t => t.name === it.type), noCost: it => it.active !== false && rmap.get(it.code) && rmap.get(it.code).cost === 0 }[id];
+        const spec = templateSpec('items', true), keep = new Set(db.items.filter(pred).map(it => it.code));
+        spec.sheets[0].rows = spec.sheets[0].rows.filter(r => keep.has(r.code));
+        spec.sheets[0].subtitle = 'الأصناف المطلوب تصحيحها فقط — عبّ النوع / المجموعة / التكلفة ثم استورد الملف من الفحوصات (يحدّث الموجود)';
+        if (!spec.sheets[0].rows.length) return toast('ما فيه أصناف مطلوبة', 'ok');
+        return exportSpec(spec, 'أصناف-للتصحيح-' + today());
+      }
+    },
     checkGo: el => {
       const k = el.dataset.k;
       if (k === 'units') { ui.dataTab = 'units'; go('data'); }
@@ -3175,6 +3211,27 @@
           };
         }
       });
+    },
+    importUnits: async () => {
+      let wb;
+      try { wb = await api.openExcel({ title: 'اختر ملف معاملات الوحدات' }); } catch (e) { return toast('تعذر قراءة الملف: ' + e.message, 'bad'); }
+      if (!wb) return;
+      let best = null;
+      for (const sh of wb.sheets.filter(s => s.rows.length)) {
+        const d = I.detectHeader(sh.rows, 'unitFactors');
+        if (d.map.code >= 0 && d.map.factor >= 0 && d.map.unit >= 0 && (!best || d.score > best.d.score)) best = { sh, d };
+      }
+      if (!best) return toast('ما لقيت أعمدة «رقم الصنف» و«الوحدة الواردة» و«معامل التحويل» في الملف', 'bad');
+      const recs = I.rowsToRecords(best.sh.rows, best.d.row, best.d.map, 'code');
+      if (!recs.length) return toast('لا توجد أسطر صالحة', 'bad');
+      const filled = recs.filter(r => r.factor != null && String(r.factor).trim() !== '').length;
+      if (!await confirmBox(`استيراد معاملات الوحدات: ${fmt(recs.length)} سطر، منها ${fmt(filled)} فيه معامل. الأسطر بدون معامل تتجاهل. تكمل؟`, { ok: 'استيراد' })) return;
+      await saveNow(); await api.snapshot('before-import-units');
+      const r = I.applyUnitFactors(db, recs);
+      const msg = `معاملات الوحدات: أضيف ${fmt(r.added.length)} — تحدّث ${fmt(r.updated.length)}${r.same ? ' — موجود بنفس المعامل ' + fmt(r.same) : ''}${r.blank ? ' — بدون معامل ' + fmt(r.blank) : ''}${r.invalid.length ? ' — معامل غير صالح ' + fmt(r.invalid.length) : ''}${r.notFound.length ? ' — صنف غير موجود ' + fmt(r.notFound.length) : ''}`;
+      log(msg); ui.page = 'data'; ui.dataTab = 'units'; commit(); await saveNow();
+      const list = (t, a, cls = '') => a.length ? `<p class="small ${cls}"><b>${t} (${fmt(a.length)}):</b> ${a.slice(0, 40).map(esc).join('، ')}${a.length > 40 ? ' …' : ''}</p>` : '';
+      modal({ title: 'نتيجة استيراد معاملات الوحدات', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${list('أضيفت', r.added)}${list('تحدّثت', r.updated)}${list('معامل غير صالح (اكتب رقم أكبر من صفر)', r.invalid, 'bad')}${list('أصناف غير موجودة', r.notFound, 'bad')}<p class="small">الوحدات الجديدة تدخل الحساب فورًا، والأسطر اللي كانت معلّقة بسببها تختفي من هذا الجدول.</p>`, foot: '<button class="primary" data-close>تم</button>' });
     },
     defineUnit: async el => {
       const code = el.dataset.code, unit = el.dataset.unit;
