@@ -93,6 +93,25 @@
         { key: 'clearer', label: 'المخلّص الجمركي', aliases: ['المخلص الجمركي', 'المخلّص الجمركي', 'المخلص', 'المخلّص', 'clearer'] }
       ]
     },
+    poLocal: {
+      title: 'أوامر الشراء المحلية',
+      fields: [
+        { key: 'poNo', label: 'رقم الأمر', aliases: ['رقم الأمر', 'رقم الامر', 'رقم امر الشراء', 'امر الشراء', 'po'], required: true },
+        { key: 'code', label: 'رقم الصنف', aliases: ['رقم الصنف', 'كود الصنف', 'الكود', 'code'], required: true },
+        { key: 'name', label: 'اسم الصنف', aliases: ['اسم الصنف', 'الاسم', 'name'] },
+        { key: 'unit', label: 'الوحدة', aliases: ['الوحدة', 'وحدة', 'unit'] },
+        { key: 'qty', label: 'كمية الأمر', aliases: ['كمية امر الشراء', 'كمية الأمر', 'الكمية', 'qty'], required: true },
+        { key: 'price', label: 'سعر الوحدة', aliases: ['السعر', 'سعر الوحدة', 'سعر امر الشراء', 'price'] },
+        { key: 'value', label: 'إجمالي السطر', aliases: ['اجمالي امر الشراء', 'إجمالي أمر الشراء', 'اجمالي السطر', 'قيمة السطر', 'الاجمالي', 'القيمة', 'value'] },
+        { key: 'invQty', label: 'الكمية المستلمة (التوريد المخزني)', aliases: ['كمية التوريد المخزني', 'الكمية المستلمة', 'المستلم', 'received'] },
+        { key: 'invQty2', label: 'كمية فواتير المشتريات', aliases: ['كمية فواتير المشتريات', 'كمية الفاتورة', 'كمية الفواتير'] },
+        { key: 'remaining', label: 'الكمية المتبقية (إن وُجدت)', aliases: ['الكمية المتبقية', 'المتبقي', 'remaining'] },
+        { key: 'supplier', label: 'المورد', aliases: ['اسم المورد', 'المورد', 'supplier'] },
+        { key: 'poDate', label: 'تاريخ الأمر', aliases: ['تاريخ الأمر', 'تاريخ الامر', 'التاريخ', 'تاريخ امر الشراء'] },
+        { key: 'warehouse', label: 'المخزن', aliases: ['المخزن', 'المستودع', 'الموقع', 'warehouse'] },
+        { key: 'costCenter', label: 'المشروع / مركز التكلفة', aliases: ['اسم المشروع', 'المشروع', 'مركز التكلفة'] }
+      ]
+    },
     poPay: {
       title: 'شحن وسداد أوامر الشراء',
       fields: [
@@ -455,10 +474,11 @@
       });
     }
     const added = autoAddItems(db, [...groups.values()].flat().map(l => ({ code: l.code, name: l.name, unit: l.unit })), 'أوامر الشراء');
-    const res = { orders: groups.size, lines: 0, newOrders: [], closed: [], reopened: [], completed: [], skipped, added };
+    const res = { orders: groups.size, lines: 0, newOrders: [], closed: [], reopened: [], completed: [], skipped, added, skippedLocal: [] };
     for (const [no, lines] of groups) {
       res.lines += lines.length;
       let o = po.orders[no];
+      if (o && o.local) { res.skippedLocal.push(no); continue; } // الأمر المحلي له استيراد منفصل
       const first = lines[0]._r;
       if (!o) {
         o = po.orders[no] = { no, status: 'open', firstSeen: day, lastSeen: day, currency: '', lines: [], payments: [], shipping: 0, agent: '', supplier: '', note: '', eta: '', etaManual: false, flags: [] };
@@ -504,11 +524,61 @@
     }
     for (const no of Object.keys(po.orders)) {
       const o = po.orders[no];
-      if (o.status === 'open' && !groups.has(no) && (o.lines || []).length) {
+      if (o.status === 'open' && !o.local && !groups.has(no) && (o.lines || []).length) {
         o.status = 'received'; o.receivedAt = day; o.receivedBy = 'auto'; o.receivedNote = 'اختفى من تقرير ' + day; res.closed.push(no);
       }
     }
     po.imports.push({ at: new Date().toISOString(), date: day, kind: 'po', file: file || '', user: user || '', orders: res.orders, lines: res.lines, newOrders: res.newOrders.length, closed: res.closed.length, reopened: res.reopened.length });
+    if (po.imports.length > 200) po.imports.splice(0, po.imports.length - 200);
+    return res;
+  }
+
+  // استيراد الأوامر المحلية: استيراد منفصل، بدون مراحل شحن ولا حاويات ولا عملة أجنبية.
+  // المتبقي أكبر من صفر = بالطريق، والمتبقي صفر = وصل المستودع. المتبقي = الكمية − (التوريد المخزني).
+  // الأمر المحلي المفتوح اللي مو موجود في الملف يتحول «وصل المستودع» (مثل الخارجي).
+  function applyLocalPOs(db, recs, { date, user, file } = {}) {
+    const po = ensurePo(db), day = date || new Date().toISOString().slice(0, 10);
+    const base = ((db.currencies || [])[0] || {}).code || 'SAR';
+    const groups = new Map();
+    let skipped = 0;
+    for (const r of recs) {
+      if (!r.poNo || !/\d/.test(r.poNo) || /[^\w\-./]/.test(r.poNo) || !r.code || /[٠-٩:]/.test(r.code) || !isNum(r.qty)) { skipped++; continue; }
+      if (!groups.has(r.poNo)) groups.set(r.poNo, []);
+      const qty = num(r.qty), nu = splitUnit(db, r.code, r.unit, r.name);
+      const got = Math.max(num(r.invQty), num(r.invQty2));
+      const value = isNum(r.value) ? Math.abs(num(r.value)) : Math.abs(num(r.price)) * qty;
+      groups.get(r.poNo).push({ code: r.code, name: nu.name, unit: nu.unit, qty, value, invQty: got, remaining: isNum(r.remaining) ? Math.max(0, num(r.remaining)) : Math.max(0, qty - got), warehouse: r.warehouse == null ? '' : String(r.warehouse).trim(), costCenter: r.costCenter == null ? '' : String(r.costCenter).trim(), _r: r });
+    }
+    const added = autoAddItems(db, [...groups.values()].flat().map(l => ({ code: l.code, name: l.name, unit: l.unit })), 'أوامر شراء محلية');
+    const res = { orders: groups.size, lines: 0, newOrders: [], converted: [], conflicts: [], closed: [], completed: [], reopened: [], open: 0, skipped, added };
+    for (const [no, lines] of groups) {
+      let o = po.orders[no];
+      if (o && !o.local) {
+        const t = o.track || {};
+        if ((t.containers || []).length || o.blNo || o.shipDate) { res.conflicts.push(no); continue; } // أمر خارجي له شحن فعلي
+        res.converted.push(no); // استوردناه سابقًا كخارجي بالغلط ← يتحول محلي
+      }
+      res.lines += lines.length;
+      const first = lines[0]._r;
+      if (!o) { o = po.orders[no] = { no, status: 'open', firstSeen: day, lastSeen: day, currency: base, lines: [], payments: [], shipping: 0, agent: '', supplier: '', note: '', eta: '', etaManual: false, flags: [] }; res.newOrders.push(no); }
+      o.local = true; o.currency = base; o.currencyManual = true; o.lastSeen = day;
+      o.lines = lines.map(l => { const x = Object.assign({}, l); delete x._r; return x; });
+      if (first.supplier) o.supplier = String(first.supplier).trim();
+      const pd = toDate(first.poDate); if (pd) o.poDate = pd;
+      const whs = [...new Set(o.lines.map(l => l.warehouse).filter(Boolean))];
+      if (whs.length) o.warehouse = whs.join('، ');
+      const cc = mostCommon(o.lines.map(l => l.costCenter)); if (cc) o.costCenter = cc;
+      o.flags = (o.flags || []).filter(f => f !== 'stillInReport');
+      const allDone = o.lines.every(l => num(l.remaining) <= 0);
+      if (allDone && o.status === 'open') { o.status = 'received'; o.receivedAt = day; o.receivedBy = 'auto'; o.receivedNote = 'المتبقي صفر'; res.completed.push(no); }
+      else if (!allDone && o.status === 'received' && o.receivedBy === 'auto') { o.status = 'open'; o.receivedAt = ''; o.receivedBy = ''; res.reopened.push(no); }
+      if (o.status === 'open') res.open++;
+    }
+    for (const no of Object.keys(po.orders)) {
+      const o = po.orders[no];
+      if (o.local && o.status === 'open' && !groups.has(no) && (o.lines || []).length) { o.status = 'received'; o.receivedAt = day; o.receivedBy = 'auto'; o.receivedNote = 'اختفى من تقرير المحلي ' + day; res.closed.push(no); }
+    }
+    po.imports.push({ at: new Date().toISOString(), date: day, kind: 'poLocal', file: file || '', user: user || '', orders: res.orders, lines: res.lines, newOrders: res.newOrders.length, closed: res.closed.length, reopened: res.reopened.length });
     if (po.imports.length > 200) po.imports.splice(0, po.imports.length - 200);
     return res;
   }
@@ -992,7 +1062,7 @@
     if (/يورو|eur/i.test(t)) return 'EUR';
     return '';
   }
-  const Importers = { fixMergedContainers, splitContainers, applyVouchers, voucherPlan, applyDocs, docsVal, applyUnitFactors, parseFactor, FLAG_COLS, parseClearerPdf, defaultClearerForm, isClearerReport, parseClearerReport, DEFAULT_CLEARER_MAP, applyTrack, mapTrackStatus, currencyFromHeader, KINDS, applyPOs, applyPOPay, toDate, curCode, detectHeader, rowsToRecords, applyItems, applySales, applyStock, applyTransit, autoAddItems, importLegacy, isLegacyWorkbook, syncGroups, parseActive };
+  const Importers = { fixMergedContainers, splitContainers, applyVouchers, voucherPlan, applyDocs, docsVal, applyUnitFactors, parseFactor, FLAG_COLS, parseClearerPdf, defaultClearerForm, isClearerReport, parseClearerReport, DEFAULT_CLEARER_MAP, applyTrack, mapTrackStatus, currencyFromHeader, KINDS, applyPOs, applyLocalPOs, applyPOPay, toDate, curCode, detectHeader, rowsToRecords, applyItems, applySales, applyStock, applyTransit, autoAddItems, importLegacy, isLegacyWorkbook, syncGroups, parseActive };
   if (typeof module !== 'undefined' && module.exports) module.exports = Importers;
   else root.Importers = Importers;
 })(typeof window !== 'undefined' ? window : globalThis);

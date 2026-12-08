@@ -441,7 +441,7 @@
     poReceive: 'po_import', poReopen: 'po_import', clearManualTransit: 'import_data', poQuickRecv: 'po_import', poQuickShip: 'po_import', poQuickPay: 'po_payments', poNew: 'po_payments', ratesOk: 'settings'
   };
   const CHG_PERM = { wh: 'settings', cform: 'settings', cformList: 'settings', stg: 'settings', party: 'shipping', adj: 'adjust', reason: 'adjust', stockDate: 'import_data', set: 'settings', setBool: 'settings', setPct: 'settings', type: 'settings', cls: 'settings', exc: 'settings', cur: 'settings' };
-  const IMPORT_PERM = { track: 'shipping', items: 'items', sales: 'import_data', stock: 'import_data', transit: 'import_data', po: 'po_import', poPay: 'po_payments', docs: 'po_payments' };
+  const IMPORT_PERM = { track: 'shipping', items: 'items', sales: 'import_data', stock: 'import_data', transit: 'import_data', po: 'po_import', poLocal: 'po_import', poPay: 'po_payments', docs: 'po_payments' };
 
   function pageAuth() {
     const first = !db.users.length;
@@ -734,7 +734,7 @@
       ${V.money ? `<div class="kpi"><div class="l">قيمة الطلب</div><div class="v">${money(t.orderValue)}</div><div class="s">${cur()}</div></div>` : ''}
       <div class="kpi"><div class="l">أصناف مطلوبة</div><div class="v">${fmt(t.ordered)}</div><div class="s">من ${fmt(t.active)} صنف نشط</div></div>
       ${V.money ? `<div class="kpi"><div class="l">قيمة المخزون</div><div class="v">${money(t.stockValue)}</div><div class="s">${cur()}</div></div>
-      <div class="kpi"><div class="l">قيمة بالطريق</div><div class="v">${money(t.transitValue)}</div><div class="s">${cur()}</div></div>
+      <div class="kpi"><div class="l">قيمة بالطريق</div><div class="v">${money(t.transitValue)}</div><div class="s">${cur()}${t.transitLocalValue > 0 ? ` — منها محلي ${money(t.transitLocalValue)}` : ''}</div></div>
       <div class="kpi"><div class="l">قيمة الحد الأقصى</div><div class="v">${money(t.maxValue)}</div><div class="s">${cur()}</div></div>` : ''}
       <div class="kpi"><div class="l">المتاح ÷ الحد الأقصى</div><div class="v">${pct(ratio)}</div><div class="s">المخزون + بالطريق</div></div>
     </div>
@@ -824,7 +824,7 @@
   const myTypes = () => { const v = myView(); return v.restricted ? v.types : db.types.map(t => t.name); };
   const myRows = () => res.rows.filter(typeOk);
   function myAgg() {
-    const rows = myRows(), m = new Map(), add = (map, k, r) => { if (!map.has(k)) map.set(k, { key: k, items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 }); const g = map.get(k); g.items++; if (r.active) g.active++; if (r.final > 0) g.ordered++; g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.maxValue += r.maxValue; };
+    const rows = myRows(), m = new Map(), add = (map, k, r) => { if (!map.has(k)) map.set(k, { key: k, items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 }); const g = map.get(k); g.items++; if (r.active) g.active++; if (r.final > 0) g.ordered++; g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.transitLocalValue = (g.transitLocalValue || 0) + (r.transitLocalValue || 0); g.maxValue += r.maxValue; };
     const tot = new Map(), bt = new Map(), bc = new Map(), bg = new Map();
     for (const r of rows) { add(tot, 'الإجمالي', r); add(bt, r.type || '—', r); add(bc, r.cls, r); add(bg, r.group || '—', r); }
     void m;
@@ -1390,7 +1390,7 @@
   // مراحل المخلّص للاستعراض فقط — مخفية إلا إذا ضغطت «إظهار مراحل المخلّص» (ينحفظ على الجهاز)
   const showStages = () => { try { return localStorage.getItem('pp_show_stages') === '1'; } catch (e) { return false; } };
   const mfGroups = () => MF_GROUPS;
-  const MF_GROUPS = [['main', 'الحالة'], ['stage', 'مراحل المخلّص'], ['fw', 'CO'], ['cl', 'المخلّص'], ['sup', 'المورد'], ['wh', 'المخزن'], ['pay', 'السداد'], ['cur', 'العملة'], ['shipc', 'قيمة الشحن'], ['pod', 'تاريخ الأمر'], ['bl', 'رقم البوليصة'], ['term', 'نقد / أجل'], ['car', 'الخط الناقل'], ['alert', 'تنبيهات']];
+  const MF_GROUPS = [['main', 'الحالة'], ['stage', 'مراحل المخلّص'], ['fw', 'CO'], ['cl', 'المخلّص'], ['sup', 'المورد'], ['wh', 'المخزن'], ['pay', 'السداد'], ['cur', 'العملة'], ['shipc', 'قيمة الشحن'], ['pod', 'تاريخ الأمر'], ['bl', 'رقم البوليصة'], ['term', 'نقد / أجل'], ['car', 'الخط الناقل'], ['loc', 'النوع (خارجي / محلي)'], ['alert', 'تنبيهات']];
   const mfState = () => { const f = ui.f.m || (ui.f.m = { main: ['بانتظار الاعتماد', 'صادر', 'مشحون — بدون أوراق', 'مشحون — استلمنا الأوراق'], stage: [], fw: [], cl: [], sup: [], pay: [], cur: [], alert: [], q: '' }); MF_GROUPS.forEach(([g]) => { if (!Array.isArray(f[g])) f[g] = []; }); return f; };
   // كل الأوامر بكل المعلومات (السداد + المتابعة + الخطة) في سطر واحد
   function masterAll() { return memo('master', masterAllRaw); }
@@ -1417,7 +1417,7 @@
   const whName = c => { const w = (db.warehouses || []).find(x => x.code === String(c).trim()); return w && w.name ? `${w.name} (${w.code})` : String(c).trim(); };
   const whLabel = v => String(v || '').split('، ').filter(Boolean).map(whName).join('، ');
   const termLabel = o => o.payTerm === 'credit' ? 'أجل ' + fmt(o.payDays) + ' يوم' : 'نقد';
-  const mfValue = (g, o) => g === 'car' ? [(E.carrierOf(db.po.orders[o.no], db) || {}).name || '— غير معروف —'] : g === 'term' ? [o.payTerm === 'credit' ? 'أجل' : 'نقد'] : g === 'main' ? [o.mainStatus] : g === 'stage' ? [o.stageName || '— محلي (بدون مراحل) —'] : g === 'fw' ? [o.forwarder || '— بدون —'] : g === 'cl' ? [o.clearer || '— بدون —'] :
+  const mfValue = (g, o) => g === 'loc' ? [(db.po.orders[o.no] || {}).local ? 'محلي' : 'خارجي'] : g === 'car' ? [(E.carrierOf(db.po.orders[o.no], db) || {}).name || '— غير معروف —'] : g === 'term' ? [o.payTerm === 'credit' ? 'أجل' : 'نقد'] : g === 'main' ? [o.mainStatus] : g === 'stage' ? [o.stageName || '— محلي (بدون مراحل) —'] : g === 'fw' ? [o.forwarder || '— بدون —'] : g === 'cl' ? [o.clearer || '— بدون —'] :
     g === 'sup' ? [o.supplier || '— بدون —'] : g === 'cc' ? [o.costCenter || '— بدون —'] : g === 'wh' ? (o.warehouse ? o.warehouse.split('، ').map(whName) : ['— بدون —']) : g === 'pay' ? [o.payStatus] : g === 'cur' ? [curName(o.currency)] : g === 'shipc' ? [num(o.shipping) > 0 ? 'الشحن مسجّل' : 'الشحن فارغ'] : g === 'pod' ? [o.poDate ? 'تاريخ الأمر موجود' : 'تاريخ الأمر فارغ'] : g === 'bl' ? [String(o.blNo || '').trim() ? 'البوليصة موجودة' : 'البوليصة فارغة'] : g === 'alert' ? o.alerts : [];
   // شجرة الحالة: الحالات الرئيسية، وتحت كل وحدة مراحل المخلّص اللي تخصها (قبل الشحن / من الشحن لين المستودع / بعد الوصول)
   function stageGroups() {
@@ -1565,7 +1565,7 @@
     ], (db.po.imports || []).slice().reverse(), { empty: 'لا يوجد استيراد بعد' });
     else body = poOrdersTab();
     return `<div class="page-head"><div><h1>أوامر الشراء</h1><div class="sub">المتابعة والمعاملات الخارجية والسداد في مكان واحد — ${db.settings.poAsTransit ? 'الكمية المتبقية في الأوامر المفتوحة <b>تنخصم من الطلب</b>' : 'الأوامر <b>لا تنخصم من الطلب</b> (الإعداد مقفل)'}</div></div>
-      <div class="actions"><button class="ok" data-act="poBulkImport" title="تقرير أوامر الشراء + شيت الشحن والسداد + تقرير المخلّص مرة وحدة">⟳ تحديث شامل</button><button data-act="import" data-k="po">استيراد أوامر الشراء</button><button data-act="import" data-k="poPay">شيت الشحن والسداد</button><button data-act="import" data-k="track">تحديث المخلّص</button><button data-act="poNew">إضافة أمر يدوي</button><button data-act="tplTrack">النموذج الموحد للمخلّصين</button><button data-act="tpl" data-k="po">قالب أوامر الشراء</button><button data-act="tpl" data-k="poPay">قالب الشحن والسداد</button><button data-act="tpl" data-k="docs" title="معبّأ بالأوامر المشحونة — المحاسب يكتب نعم/لا">📄 شيت استلام الأوراق</button><button data-act="import" data-k="docs">استيراد استلام الأوراق</button><button data-act="importVouchers" title="«تقارير سند الصرف» PDF من أونكس — يسجل السداد على الأوامر برقم الأمر">💳 استيراد سندات الصرف</button></div></div>
+      <div class="actions"><button class="ok" data-act="poBulkImport" title="تقرير أوامر الشراء + شيت الشحن والسداد + تقرير المخلّص مرة وحدة">⟳ تحديث شامل</button><button data-act="import" data-k="po">استيراد أوامر الشراء</button><button data-act="import" data-k="poLocal">استيراد أوامر محلية</button><button data-act="import" data-k="poPay">شيت الشحن والسداد</button><button data-act="import" data-k="track">تحديث المخلّص</button><button data-act="poNew">إضافة أمر يدوي</button><button data-act="tplTrack">النموذج الموحد للمخلّصين</button><button data-act="tpl" data-k="po">قالب أوامر الشراء</button><button data-act="tpl" data-k="poLocal">قالب الأوامر المحلية</button><button data-act="tpl" data-k="poPay">قالب الشحن والسداد</button><button data-act="tpl" data-k="docs" title="معبّأ بالأوامر المشحونة — المحاسب يكتب نعم/لا">📄 شيت استلام الأوراق</button><button data-act="import" data-k="docs">استيراد استلام الأوراق</button><button data-act="importVouchers" title="«تقارير سند الصرف» PDF من أونكس — يسجل السداد على الأوامر برقم الأمر">💳 استيراد سندات الصرف</button></div></div>
       ${demurrageBanner()}
       ${db.settings.poAsTransit && manualTransit && all.some(o => o.lines && o.status === 'open') ? `<div class="banner warn no-print"><span class="grow">يوجد ${fmt(manualTransit)} سطر بضاعة بالطريق مُدخل يدويًا بجانب أوامر الشراء — إذا كانت نفس الأوامر فهي تنخصم مرتين.</span><button class="sm" data-act="clearManualTransit">مسح بالطريق اليدوي</button><button class="sm" data-act="dataTabGo" data-k="transit">عرض</button></div>` : ''}
       <div class="kpis" style="grid-template-columns:repeat(${E.MAIN_STATUSES.length + 3},minmax(0,1fr))">
@@ -2568,10 +2568,11 @@
     const s = db.settings;
     const defMonth = s.lastMonth ? monthAdd(s.lastMonth, 1) : new Date().toISOString().slice(0, 7);
     const colName = c => { let n = '', x = c + 1; while (x > 0) { const m = (x - 1) % 26; n = String.fromCharCode(65 + m) + n; x = Math.floor((x - 1) / 26); } return n; };
-    let keyField = kind === 'po' || kind === 'poPay' || kind === 'docs' ? 'poNo' : 'code';
+    let keyField = kind === 'po' || kind === 'poLocal' || kind === 'poPay' || kind === 'docs' ? 'poNo' : 'code';
     const curHint = () => { const hdr = sheets[st.si].rows[st.det.row] || []; return I.currencyFromHeader(hdr[st.det.map.value] || hdr[st.det.map.shipping] || ''); };
     const optionsHtml = () => {
       if (kind === 'po') return `<label class="f">تاريخ التقرير<input type="date" class="inp" id="w_date" value="${today()}"></label><div class="small" style="margin-top:22px">التقرير = كل الأوامر المفتوحة الآن. الأمر المفتوح اللي مو موجود فيه يتحول «وصل المخزون».</div>`;
+      if (kind === 'poLocal') return `<label class="f">تاريخ التقرير<input type="date" class="inp" id="w_date" value="${today()}"></label><div class="small" style="margin-top:22px">أوامر محلية: بدون مراحل شحن. المتبقي (الكمية − التوريد المخزني) أكبر من صفر = بالطريق، وصفر = وصل. الأمر المحلي المفتوح اللي مو في الملف يتحول «وصل المستودع».</div>`;
       if (kind === 'track') return `<label class="f">الجهة (لجدول تحويل حالاتها)<select id="w_party" class="inp"><option value="">— عام —</option>${(db.parties || []).map(p => `<option value="${esc(p.id)}" ${p.kind === 'clearer' ? '' : ''}>${esc(p.name)} (${p.kind === 'clearer' ? 'مخلّص' : 'وكيل'})</option>`).join('')}</select></label>
         <label class="chk" style="margin-top:22px"><input type="checkbox" id="w_back"> اسمح بالرجوع لمرحلة سابقة</label>
         <div class="small" style="margin-top:22px">المطابقة: رقم الأمر ← رقم البوليصة ← رقم الحاوية.</div>`;
@@ -2657,6 +2658,16 @@
             const msg = `استلام الأوراق: ${fmt(r.yes.length)} أمر صار «استلمنا الأوراق»${r.no.length ? ` — ${fmt(r.no.length)} انلغى` : ''}${r.shipYes.length ? ` — مشحون يدوي ${fmt(r.shipYes.length)}` : ''}${(r.shipDates || []).length ? ` — تاريخ شحن فعلي ${fmt(r.shipDates.length)}` : ''}${r.shipNo.length ? ` — إلغاء مشحون يدوي ${fmt(r.shipNo.length)}` : ''} — بدون تغيير ${fmt(r.rows - r.notFound.length - new Set(r.yes.concat(r.no, r.shipYes, r.shipNo, r.shipDates || [])).size)}`;
             log(msg); m.close(); ui.page = 'po'; ui.poTab = 'orders'; commit(); await saveNow();
             modal({ title: 'نتيجة استيراد استلام الأوراق', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${r.yes.length ? `<p class="small">استلمنا: ${r.yes.map(esc).join('، ')}</p>` : ''}${r.no.length ? `<p class="small">انلغى: ${r.no.map(esc).join('، ')}</p>` : ''}${r.notFound.length ? `<div class="banner warn">أوامر مو عندنا: ${r.notFound.map(esc).join('، ')}</div>` : ''}`, foot: '<button class="primary" data-close>تم</button>' });
+            return;
+          }
+          if (kind === 'poLocal') {
+            const recs0 = I.rowsToRecords(sheets[st.si].rows, st.det.row, st.det.map, 'poNo');
+            if (!recs0.length) return toast('لا توجد أسطر صالحة', 'bad');
+            await saveNow(); await api.snapshot('before-import-poLocal');
+            const r = I.applyLocalPOs(db, recs0, { date: m.q('#w_date').value, user: ui.user.name, file: wb.name });
+            const msg = `أوامر شراء محلية: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — بالطريق ${fmt(r.open)} — وصل ${fmt(r.closed.length + r.completed.length)}${r.converted.length ? ' — تحوّل من خارجي لمحلي ' + fmt(r.converted.length) : ''}${r.conflicts.length ? ' — تعارض ' + fmt(r.conflicts.length) : ''}`;
+            log(msg); m.close(); ui.page = 'po'; ui.poTab = 'orders'; commit(); await saveNow();
+            modal({ title: 'نتيجة استيراد الأوامر المحلية', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${r.converted.length ? `<div class="banner warn">كانت مستوردة كخارجي وتحولت لمحلي: ${r.converted.map(esc).join('، ')}</div>` : ''}${r.conflicts.length ? `<div class="banner bad">ما استوردتها لأن عليها شحن فعلي (بوليصة/حاويات) كخارجي: ${r.conflicts.map(esc).join('، ')}</div>` : ''}${r.added && r.added.length ? `<div class="banner warn">${fmt(r.added.length)} صنف غير موجود أُضيف كـ «غير مصنف».</div>` : ''}`, foot: '<button class="primary" data-close>تم</button>' });
             return;
           }
           if (kind === 'po' || kind === 'poPay') {

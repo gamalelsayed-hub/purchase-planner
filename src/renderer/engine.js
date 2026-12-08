@@ -269,13 +269,13 @@
       if (c > 0) { stockCostSum[i] += c / f; stockCostCnt[i]++; }
     }
     // بالطريق: الإدخال اليدوي + الكمية المتبقية في أوامر الشراء المفتوحة
-    const transitPo = new Array(n).fill(0), transitManual = new Array(n).fill(0);
+    const transitPo = new Array(n).fill(0), transitManual = new Array(n).fill(0), transitLoc = new Array(n).fill(0);
     for (const r of (s.poAsTransit ? openPoLines(db) : [])) {
       const i = itemIdx.get(r.code);
       if (i === undefined) { issues.push({ kind: 'missingItem', sheet: 'أوامر الشراء', code: r.code, name: r.name, unit: r.unit, severity: 'x' }); continue; }
       const f = unitFactor(items[i], r.unit);
       if (f == null) { rowFlags[i].transitUnit = true; issues.push({ kind: 'unit', sheet: 'أوامر الشراء', code: r.code, name: items[i].name, unit: r.unit, severity: 'x' }); continue; }
-      transitQty[i] += num(r.qty) * f; transitPo[i] += num(r.qty) * f;
+      transitQty[i] += num(r.qty) * f; transitPo[i] += num(r.qty) * f; if (r.local) transitLoc[i] += num(r.qty) * f;
     }
     for (const r of db.transit || []) {
       const i = itemIdx.get(r.code);
@@ -358,7 +358,7 @@
         clsQ: clsQ[i], clsV: clsV[i], cls, clsAuto, clsManual, service, z,
         review, lead, fixedExtra, excMonths, extraMonths, cover,
         expected, safety, extra, maxLevel,
-        stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], available,
+        stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], transitLocal: transitLoc[i], transitLocalValue: transitLoc[i] * cost[i], available,
         stockRows: stockRowsCnt[i], transitRows: transitRowsCnt[i],
         suggested, delta, reason: a.reason || '', final, finalBase,
         orderValue: finalBase * cost[i], stockValue: stockQty[i] * cost[i], transitValue: transitQty[i] * cost[i], maxValue: maxLevel * cost[i],
@@ -416,11 +416,11 @@
         if (!m.has(k)) m.set(k, { key: k, items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 });
         const g = m.get(k);
         g.items++; if (r.active) g.active++; if (r.final > 0) g.ordered++;
-        g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.maxValue += r.maxValue;
+        g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.transitLocalValue = (g.transitLocalValue || 0) + (r.transitLocalValue || 0); g.maxValue += r.maxValue;
       }
       return [...m.values()];
     };
-    const totals = sumBy(() => 'الإجمالي')[0] || { items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 };
+    const totals = sumBy(() => 'الإجمالي')[0] || { items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, transitLocalValue: 0, maxValue: 0 };
 
     return {
       settings: s, months, orderMonth, rows, issues, checks, blocking, warnings, missingMonths,
@@ -438,7 +438,7 @@
     for (const no of Object.keys(orders)) {
       const o = orders[no];
       if (o.status !== 'open' || o.pendingApproval) continue;
-      for (const l of o.lines || []) if (num(l.remaining) > 0) out.push({ code: l.code, name: l.name, unit: l.unit, qty: num(l.remaining), source: 'أمر ' + no });
+      for (const l of o.lines || []) if (num(l.remaining) > 0) out.push({ code: l.code, name: l.name, unit: l.unit, qty: num(l.remaining), source: 'أمر ' + no, local: !!o.local });
     }
     return out;
   }
@@ -482,6 +482,7 @@
   const baseCode = db => ((db.currencies || [])[0] || {}).code || 'SAR';
   // أمر خارجي = عليه متابعة، أو عملته أجنبية، أو أحد أصنافه من نوع عملته أجنبية
   function isForeign(db, o) {
+    if (o.local) return false; // أمر محلي (استيراد منفصل): بدون مراحل شحن
     if (!db.settings || db.settings.allPoForeign !== false) return true;
     if (o.track) return true;
     const base = baseCode(db);
