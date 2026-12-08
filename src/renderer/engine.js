@@ -171,6 +171,7 @@
       sales: [],
       stock: { date: '', rows: [] },
       transit: [],
+      transitNotes: {}, // تبرير فروق «بالطريق» (رقم الصنف ← { note, by, at })
       adjustments: {},
       archive: [],
       log: []
@@ -389,6 +390,10 @@
       { id: 'negStock', title: 'أصناف بمخزون سالب', count: count(r => r.stock < 0), sev: 'w', where: 'المخزون', why: 'خطأ في النظام — يضخم الطلب' },
       { id: 'stockDup', title: 'أصناف مكررة في تقرير المخزون', count: [...stockDup.values()].filter(v => v > 1).length, sev: 'w', where: 'المخزون', why: 'تُجمع كمياتها — تأكد أنها ليست لصقًا مكررًا' },
       { id: 'transitDup', title: 'أصناف بالطريق من أكثر من سطر/مصدر', count: [...transitDup.values()].filter(v => v > 1).length, sev: 'w', where: 'بالطريق', why: 'تتجمع — تأكد أنها أوامر مختلفة' },
+      ...(() => { const tc = transitCompare(db, rows).totals; return [
+        { id: 'transitQtyGap', title: 'أصناف كمية «بالطريق» في تقرير المشتريات ≠ كمية أوامر الشراء والشحن المفتوحة', count: tc.qtyGapOpen, sev: 'w', where: 'لوحة الطلب ← مقارنة تقييم بالطريق (زر «تبرير» لكل صنف)', why: 'يعني أمر مخصوم مرتين أو ما انخصم (بالطريق يدوي، أو خصم الأوامر مقفل). الفرق المبرَّر بزر ما يُحسب هنا' },
+        { id: 'transitValGap', title: 'أصناف قيمتها بالطريق بتكلفة المخزون تبعد عن سعر الشراء في أوامر الشراء', count: tc.valGapOpen, sev: 'w', where: 'لوحة الطلب ← مقارنة تقييم بالطريق (زر «تبرير» لكل صنف)', why: 'هذا اللي يعمل الفرق بين قيمة اللوحة وقيمة الأوامر. راجع تكلفة الصنف أو معامل الوحدة، أو برّر الفرق بزر' }
+      ]; })(),
       { id: 'transitBoth', title: 'أصناف بالطريق من أمر شراء ومن إدخال يدوي معًا', count: count(r => r.transitPo > 0 && r.transitManual > 0), sev: 'w', where: 'المبيعات والمخزون ← بالطريق', why: 'تأكد أن السطر اليدوي ليس نفس أمر الشراء (يُخصم مرتين)' },
       ...(() => { const ts = trackSummary(db).filter(t => !t.closed); return [
         { id: 'trackLate', title: 'معاملات خارجية متأخرة في مرحلتها (عدّت المدة المتوقعة)', count: ts.filter(t => t.late && (t.status === 'open' || t.containersOpen)).length, sev: 'w', where: 'المعاملات الخارجية ← فلتر «متأخرة»', why: 'تابع مع الجهة المسؤولة عن المرحلة' },
@@ -432,6 +437,45 @@
   }
 
   // ---------- أوامر الشراء ----------
+  // فرق كمية: اللي يعتمد عليه تقرير المشتريات (بالطريق) ≠ كمية أوامر الشراء المفتوحة. فرق تقييم: تكلفة الصنف بعيدة عن سعر الشراء (أكثر من 20% وأكثر من 1000)
+  const isQtyGap = r => Math.abs(r.qtyDiff) > 0.5;
+  const isValGap = r => (r.qtyForeign + r.qtyLocal) > 0 && Math.abs(r.diff) > Math.max(1000, 0.2 * r.valPrice);
+  // مقارنة تقييم «بالطريق»: قيمة الكميات بسعر الشراء الفعلي (من الأمر) مقابل تكلفة الصنف (اللي تعتمد عليها اللوحة)
+  // الكميات بالوحدة الأساسية. rows = ناتج compute (فيه cost لكل صنف).
+  function transitCompare(db, rows) {
+    const items = new Map((db.items || []).map(it => [it.code, it])), costOf = new Map((rows || []).map(r => [r.code, r.cost])), repQty = new Map((rows || []).map(r => [r.code, num(r.transit)])), notes = db.transitNotes || {};
+    const g = new Map();
+    const get = (code, name, unit) => { if (!g.has(code)) g.set(code, { code, name, unit, qtyForeign: 0, qtyLocal: 0, qtyManual: 0, valPrice: 0, valCost: 0, valCostManual: 0, noFactor: [], orders: new Set() }); return g.get(code); };
+    const orders = (db.po && db.po.orders) || {};
+    for (const no of Object.keys(orders)) {
+      const o = orders[no];
+      if (o.status !== 'open' || o.pendingApproval) continue;
+      const rate = num(o.rate) > 0 ? num(o.rate) : fxRate(db, o.currency);
+      for (const l of o.lines || []) {
+        const rem = num(l.remaining); if (!(rem > 0)) continue;
+        const it = items.get(l.code); const x = get(l.code, (it && it.name) || l.name, (it && it.baseUnit) || l.unit);
+        const f = it ? unitFactor(it, l.unit) : null;
+        if (f == null) { x.noFactor.push(l.unit + ' (أمر ' + no + ')'); continue; }
+        const bq = rem * f, cost = num(costOf.get(l.code));
+        if (o.local) x.qtyLocal += bq; else x.qtyForeign += bq;
+        x.valPrice += (num(l.qty) > 0 ? num(l.value) * rem / num(l.qty) : 0) * rate;
+        x.valCost += bq * cost; x.orders.add(no);
+      }
+    }
+    for (const r of db.transit || []) {
+      const it = items.get(r.code); const x = get(r.code, (it && it.name) || r.name, (it && it.baseUnit) || r.unit);
+      const f = it ? unitFactor(it, r.unit) : null; if (f == null) { x.noFactor.push(r.unit + ' (يدوي)'); continue; }
+      const bq = num(r.qty) * f; x.qtyManual += bq; x.valCostManual += bq * num(costOf.get(r.code));
+    }
+    const out = [...g.values()].map(x => {
+      const qty = x.qtyForeign + x.qtyLocal, cost = num(costOf.get(x.code));
+      const reason = x.noFactor.length ? 'وحدة بلا معامل: ' + [...new Set(x.noFactor.map(v => v.replace(/ \(.*\)$/, '')))].join('، ') : !(cost > 0) ? 'بدون تكلفة في المخزون' : qty > 0 && x.valPrice > 0 && x.valCost > x.valPrice * 1.15 ? 'تكلفة المخزون أعلى من سعر الشراء' : qty > 0 && x.valPrice > 0 && x.valCost < x.valPrice * 0.85 ? 'تكلفة المخزون أقل من سعر الشراء' : '';
+      const qtyReport = num(repQty.get(x.code)), qtyDiff = qtyReport - qty, n = notes[x.code] || null;
+      return { code: x.code, name: x.name, unit: x.unit, qtyReport, qtyDiff, note: n ? n.note : '', noted: !!n, qtyForeign: x.qtyForeign, qtyLocal: x.qtyLocal, qtyManual: x.qtyManual, unitPrice: qty > 0 ? x.valPrice / qty : 0, unitCost: cost, valPrice: x.valPrice, valCost: x.valCost, valManual: x.valCostManual, diff: x.valCost - x.valPrice, reason, orders: [...x.orders].join('، ') };
+    }).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+    const sum = k => out.reduce((a, r) => a + r[k], 0);
+    return { rows: out, totals: { valPrice: sum('valPrice'), valCost: sum('valCost'), valManual: sum('valManual'), diff: sum('diff'), noCost: out.filter(r => !(r.unitCost > 0) && (r.qtyForeign + r.qtyLocal) > 0).length, qtyGap: out.filter(r => isQtyGap(r)).length, valGap: out.filter(r => isValGap(r)).length, qtyGapOpen: out.filter(r => isQtyGap(r) && !r.noted).length, valGapOpen: out.filter(r => isValGap(r) && !r.noted).length, noFactor: out.filter(r => r.reason.startsWith('وحدة بلا')).length } };
+  }
   function openPoLines(db) {
     const out = [];
     const orders = (db.po && db.po.orders) || {};
@@ -822,7 +866,7 @@
   }
 
   const Engine = {
-    payTermOf, dueDateOf, CARRIERS, carrierList, syncCarriers, learnCarrier, carrierOf, trackUrl, genericUrl, prefixesOf, compute, openPoLines, poSummary, defaultShipStages, trackStageIndex, setTrackStage, trackSummary, poAutoEta, poPrepDays, poExpectedShip, addDaysDate, stageOf, STAGE_LABEL, poPlan, stageDur, isForeign, MAIN_STATUSES, mainStatusOf, dayDiff, poLead, addMonthsDate, fxRate, normsinv, normUnit, normCode, num, toMonth, monthAdd, monthLabel,
+    payTermOf, dueDateOf, CARRIERS, carrierList, syncCarriers, learnCarrier, carrierOf, trackUrl, genericUrl, prefixesOf, compute, openPoLines, transitCompare, poSummary, defaultShipStages, trackStageIndex, setTrackStage, trackSummary, poAutoEta, poPrepDays, poExpectedShip, addDaysDate, stageOf, STAGE_LABEL, poPlan, stageDur, isForeign, MAIN_STATUSES, mainStatusOf, dayDiff, poLead, addMonthsDate, fxRate, normsinv, normUnit, normCode, num, toMonth, monthAdd, monthLabel,
     unitFactor, purchaseFactor, allUnits, emptyDb, defaultSettings, defaultClasses, abc, roundUp, exceptionApplies
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;

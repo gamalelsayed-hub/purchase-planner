@@ -553,4 +553,20 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   const ol = E.openPoLines(d17).filter(x => x.code === 'L1'); assert.ok(ol.every(x => x.local || x.source === 'أمر 8888'));
 }
 
+// مقارنة تقييم بالطريق + فحوصاتها + التبرير
+{
+  const d18 = E.emptyDb();
+  d18.items.push({ code: 'T1', name: 'ط1', baseUnit: 'حبه', units: [{ name: 'كرتون', factor: 10 }], type: 'مصنع', group: 'ع', active: true, refCost: 5 });
+  d18.settings.lastMonth = '2026-06';
+  d18.po.orders.Q1 = { no: 'Q1', status: 'open', currency: 'SAR', rate: 1, lines: [{ code: 'T1', qty: 100, remaining: 50, value: 20000, unit: 'كرتون' }], payments: [], flags: [] };
+  let c = E.transitCompare(d18, E.compute(d18).rows);
+  assert.strictEqual(c.rows[0].qtyForeign, 500); close(c.rows[0].valPrice, 10000, 'سعر'); close(c.rows[0].valCost, 2500, 'تكلفة'); assert.strictEqual(c.rows[0].qtyReport, 0); assert.strictEqual(c.rows[0].qtyDiff, -500);
+  assert.strictEqual(c.totals.qtyGapOpen, 1); assert.strictEqual(c.totals.valGapOpen, 1);
+  let chk = E.compute(d18).checks; assert.ok(chk.find(x => x.id === 'transitQtyGap').count === 1 && chk.find(x => x.id === 'transitValGap').count === 1);
+  d18.transitNotes = { T1: { note: 'تكلفة قديمة', by: 'x', at: '2026-12-08' } }; // التبرير يشيل الفحص
+  chk = E.compute(d18).checks; assert.strictEqual(chk.find(x => x.id === 'transitQtyGap').count, 0); assert.strictEqual(chk.find(x => x.id === 'transitValGap').count, 0);
+  d18.settings.poAsTransit = true; delete d18.transitNotes; // الخصم شغّال ← الكمية تتطابق، يبقى فرق التقييم بس
+  assert.strictEqual(E.compute(d18).checks.find(x => x.id === 'transitQtyGap').count, 0);
+}
+
 console.log('✓ all engine unit tests passed');
