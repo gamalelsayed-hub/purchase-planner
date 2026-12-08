@@ -64,6 +64,7 @@ function releaseLock() {
   lockHeld = null;
 }
 
+let quittingForUpdate = false;
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700,
@@ -80,7 +81,7 @@ function createWindow() {
   // قبل الإغلاق: نطلب من الواجهة تحفظ آخر تعديل (الحفظ مؤجَّل ثانية عشان ما يكتب الملف مع كل ضغطة)
   let allowClose = false;
   win.on('close', e => {
-    if (allowClose || win.webContents.isCrashed()) return;
+    if (allowClose || quittingForUpdate || win.webContents.isCrashed()) return;
     e.preventDefault();
     const done = () => { if (allowClose) return; allowClose = true; if (!win.isDestroyed()) win.close(); };
     ipcMain.once('app:flushed', done);
@@ -250,8 +251,19 @@ ipcMain.handle('update:install', async () => {
   }
   await new Promise(res => out.end(res));
   releaseLock();
+  // الواجهة حفظت قبل ما تطلب التحديث. نقفل البرنامج بالكامل أول، وبعد 3 ثواني يشتغل المثبّت (عشان ما يلقى البرنامج شغال ويقول «لم يتمكن من إغلاق PurchasePlanner»)
+  if (process.platform === 'win32') {
+    try {
+      const { spawn } = require('child_process');
+      spawn('cmd.exe', ['/d', '/s', '/c', `"ping 127.0.0.1 -n 4 >nul & start "" "${local}""`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+      quittingForUpdate = true;
+      setTimeout(() => app.exit(0), 300);
+      return { ok: true };
+    } catch (e) { /* نرجع للطريقة العادية */ }
+  }
   const err = await shell.openPath(local);
   if (err) return { ok: false, error: err };
+  quittingForUpdate = true;
   setTimeout(() => app.quit(), 1500);
   return { ok: true };
 });
