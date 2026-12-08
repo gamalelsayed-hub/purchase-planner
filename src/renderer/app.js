@@ -1891,6 +1891,7 @@
         <label class="f">المخلّص (اسم من التقرير)<input id="o_agent" value="${esc(o.agent || '')}" ${dis(canPay)}></label>
         <label class="f">مركز التكلفة (= CO في النظام)<input id="o_cc" value="${esc(o.costCenter || '')}" ${dis(canPay)}></label>
         <label class="f">المخزن<input id="o_wh" value="${esc(o.warehouse || '')}" ${dis(canPay)}></label>
+        <label class="f">نوع الأمر<select id="o_kind" ${dis(canPay)}><option value="foreign" ${!o.local ? 'selected' : ''}>خارجي (مراحل شحن، عملة أجنبية)</option><option value="local" ${o.local ? 'selected' : ''}>محلي (بدون مراحل شحن، بالريال)</option></select></label>
         <label class="f">العملة<select id="o_cur" ${dis(canPay)}>${db.currencies.map(c => `<option value="${esc(c.code)}" ${o.currency === c.code ? 'selected' : ''}>${esc(c.name)} (${c.rate})</option>`).join('')}</select></label>
         <label class="f">سعر صرف خاص (فارغ = من الإعدادات)<input id="o_rate" type="number" step="any" value="${o.rate || ''}" ${dis(canPay)}></label>
         <label class="f">رسوم الشحن (بعملة الأمر)<input id="o_ship" type="number" step="any" value="${o.shipping || ''}" ${dis(canPay)}></label>
@@ -1951,6 +1952,9 @@
         const save = () => {
           if (canPay) {
             o.supplier = m.q('#o_sup').value.trim(); o.agent = m.q('#o_agent').value.trim(); if (m.q('#o_cur').value !== o.currency) o.currencyManual = true; o.currency = m.q('#o_cur').value;
+            { const kind = m.q('#o_kind').value, base = ((db.currencies || [])[0] || {}).code || 'SAR';
+              if (kind === 'local' && !o.local) { o.local = true; o.currency = base; o.currencyManual = true; log('أمر ' + o.no + ': تحويل لمحلي'); }
+              else if (kind === 'foreign' && o.local) { delete o.local; if (o.currency === base) { const fc = (db.currencies || []).find(c => c.code !== base); if (fc) o.currency = fc.code; } o.currencyManual = true; log('أمر ' + o.no + ': تحويل لخارجي'); } }
             if (m.q('#o_cc')) { o.costCenter = m.q('#o_cc').value.trim(); o.warehouse = m.q('#o_wh').value.trim(); }
             o.rate = m.q('#o_rate').value === '' ? null : num(m.q('#o_rate').value); o.shipping = num(m.q('#o_ship').value);
             if (m.q('#o_val')) o.manualValue = num(m.q('#o_val').value);
