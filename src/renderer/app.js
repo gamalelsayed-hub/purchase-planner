@@ -2665,9 +2665,9 @@
             if (!recs0.length) return toast('لا توجد أسطر صالحة', 'bad');
             await saveNow(); await api.snapshot('before-import-poLocal');
             const r = I.applyLocalPOs(db, recs0, { date: m.q('#w_date').value, user: ui.user.name, file: wb.name });
-            const msg = `أوامر شراء محلية: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — بالطريق ${fmt(r.open)} — وصل ${fmt(r.closed.length + r.completed.length)}${r.converted.length ? ' — تحوّل من خارجي لمحلي ' + fmt(r.converted.length) : ''}${r.conflicts.length ? ' — تعارض ' + fmt(r.conflicts.length) : ''}`;
+            const msg = `أوامر شراء محلية: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — بالطريق ${fmt(r.open)} — وصل ${fmt(r.closed.length + r.completed.length)}${r.conflicts.length ? ' — تعارض ' + fmt(r.conflicts.length) : ''}`;
             log(msg); m.close(); ui.page = 'po'; ui.poTab = 'orders'; commit(); await saveNow();
-            modal({ title: 'نتيجة استيراد الأوامر المحلية', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${r.converted.length ? `<div class="banner warn">كانت مستوردة كخارجي وتحولت لمحلي: ${r.converted.map(esc).join('، ')}</div>` : ''}${r.conflicts.length ? `<div class="banner bad">ما استوردتها لأن عليها شحن فعلي (بوليصة/حاويات) كخارجي: ${r.conflicts.map(esc).join('، ')}</div>` : ''}${r.added && r.added.length ? `<div class="banner warn">${fmt(r.added.length)} صنف غير موجود أُضيف كـ «غير مصنف».</div>` : ''}`, foot: '<button class="primary" data-close>تم</button>' });
+            modal({ title: 'نتيجة استيراد الأوامر المحلية', size: 'narrow', body: `<div class="banner ok">${esc(msg)}</div>${r.conflicts.length ? `<div class="banner bad">ما استوردتها لأن رقمها موجود عندك كأمر خارجي (ما غيّرت نوعه): ${r.conflicts.map(esc).join('، ')}</div>` : ''}${r.added && r.added.length ? `<div class="banner warn">${fmt(r.added.length)} صنف غير موجود أُضيف كـ «غير مصنف».</div>` : ''}`, foot: '<button class="primary" data-close>تم</button>' });
             return;
           }
           if (kind === 'po' || kind === 'poPay') {

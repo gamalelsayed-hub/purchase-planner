@@ -533,13 +533,13 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   const dh = I.detectHeader(rows, 'poLocal');
   for (const k of ['poNo', 'code', 'qty', 'value', 'invQty', 'supplier', 'poDate']) assert.ok(dh.map[k] >= 0, 'map ' + k);
   const recs = I.rowsToRecords(rows, dh.row, dh.map, 'poNo');
-  d17.po.orders['7003'] = { no: '7003', status: 'open', currency: 'USD', lines: [], payments: [], flags: [] }; // استُورد قبل كخارجي بدون شحن ← يتحول محلي
+  d17.po.orders['7003'] = { no: '7003', status: 'open', currency: 'USD', lines: [], payments: [], flags: [] }; // خارجي (حتى بدون شحن بعد) ← ما يتغير
   d17.po.orders['9999'] = { no: '9999', status: 'open', local: true, currency: 'SAR', lines: [{ code: 'L1', qty: 5, remaining: 5, value: 1 }], payments: [], flags: [] }; // محلي مو بالملف ← يتقفل
   d17.po.orders['8888'] = { no: '8888', status: 'open', currency: 'USD', lines: [], payments: [], flags: [], blNo: 'BL1' }; // خارجي بشحن فعلي
   const r = I.applyLocalPOs(d17, recs, { date: '2026-12-08' });
-  assert.strictEqual(r.orders, 3); assert.strictEqual(r.open, 2); assert.deepStrictEqual(r.completed, ['7002']); assert.deepStrictEqual(r.closed, ['9999']); assert.deepStrictEqual(r.converted, ['7003']);
+  assert.strictEqual(r.orders, 3); assert.strictEqual(r.open, 1); assert.deepStrictEqual(r.completed, ['7002']); assert.deepStrictEqual(r.closed, ['9999']); assert.deepStrictEqual(r.conflicts, ['7003']); assert.ok(!d17.po.orders['7003'].local);
   assert.strictEqual(d17.po.orders['7001'].lines[0].remaining, 60); assert.strictEqual(d17.po.orders['7001'].local, true); assert.strictEqual(d17.po.orders['7001'].currency, 'SAR');
-  assert.strictEqual(d17.po.orders['7003'].lines[0].remaining, 10); assert.strictEqual(d17.po.orders['7002'].status, 'received');
+  assert.strictEqual(d17.po.orders['7002'].status, 'received');
   assert.ok(!E.isForeign(d17, d17.po.orders['7001']));
   // الاستيراد الخارجي ما يلمس المحلي ولا يقفله
   const foreign = [['رقم الأمر', 'رقم الصنف', 'كمية امر الشراء', 'كمية الفاتورة', 'الكمية المتبقية'], [7001, 'L1', 100, 0, 100]];

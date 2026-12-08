@@ -533,7 +533,7 @@
     return res;
   }
 
-  // استيراد الأوامر المحلية: استيراد منفصل، بدون مراحل شحن ولا حاويات ولا عملة أجنبية.
+  // استيراد الأوامر المحلية: استيراد منفصل (أمر رقمه موجود كخارجي يُترك كما هو ويُبلَّغ عنه)، بدون مراحل شحن ولا حاويات ولا عملة أجنبية.
   // المتبقي أكبر من صفر = بالطريق، والمتبقي صفر = وصل المستودع. المتبقي = الكمية − (التوريد المخزني).
   // الأمر المحلي المفتوح اللي مو موجود في الملف يتحول «وصل المستودع» (مثل الخارجي).
   function applyLocalPOs(db, recs, { date, user, file } = {}) {
@@ -550,14 +550,10 @@
       groups.get(r.poNo).push({ code: r.code, name: nu.name, unit: nu.unit, qty, value, invQty: got, remaining: isNum(r.remaining) ? Math.max(0, num(r.remaining)) : Math.max(0, qty - got), warehouse: r.warehouse == null ? '' : String(r.warehouse).trim(), costCenter: r.costCenter == null ? '' : String(r.costCenter).trim(), _r: r });
     }
     const added = autoAddItems(db, [...groups.values()].flat().map(l => ({ code: l.code, name: l.name, unit: l.unit })), 'أوامر شراء محلية');
-    const res = { orders: groups.size, lines: 0, newOrders: [], converted: [], conflicts: [], closed: [], completed: [], reopened: [], open: 0, skipped, added };
+    const res = { orders: groups.size, lines: 0, newOrders: [], conflicts: [], closed: [], completed: [], reopened: [], open: 0, skipped, added };
     for (const [no, lines] of groups) {
       let o = po.orders[no];
-      if (o && !o.local) {
-        const t = o.track || {};
-        if ((t.containers || []).length || o.blNo || o.shipDate) { res.conflicts.push(no); continue; } // أمر خارجي له شحن فعلي
-        res.converted.push(no); // استوردناه سابقًا كخارجي بالغلط ← يتحول محلي
-      }
+      if (o && !o.local) { res.conflicts.push(no); continue; } // الأمر موجود كخارجي: ما نغيّر نوعه بدون قرارك
       res.lines += lines.length;
       const first = lines[0]._r;
       if (!o) { o = po.orders[no] = { no, status: 'open', firstSeen: day, lastSeen: day, currency: base, lines: [], payments: [], shipping: 0, agent: '', supplier: '', note: '', eta: '', etaManual: false, flags: [] }; res.newOrders.push(no); }
