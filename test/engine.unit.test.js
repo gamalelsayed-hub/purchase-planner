@@ -561,10 +561,11 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   d18.po.orders.Q1 = { no: 'Q1', status: 'open', currency: 'SAR', rate: 1, lines: [{ code: 'T1', qty: 100, remaining: 50, value: 20000, unit: 'كرتون' }], payments: [], flags: [] };
   let c = E.transitCompare(d18, E.compute(d18).rows);
   assert.strictEqual(c.rows[0].qtyForeign, 500); close(c.rows[0].valPrice, 10000, 'سعر'); close(c.rows[0].valCost, 2500, 'تكلفة'); assert.strictEqual(c.rows[0].qtyReport, 0); assert.strictEqual(c.rows[0].qtyDiff, -500);
-  assert.strictEqual(c.totals.qtyGapOpen, 1); assert.strictEqual(c.totals.valGapOpen, 1);
-  let chk = E.compute(d18).checks; assert.ok(chk.find(x => x.id === 'transitQtyGap').count === 1 && chk.find(x => x.id === 'transitValGap').count === 1);
+  assert.strictEqual(c.totals.qtyGapOpen, 1);
+  { d18.settings.poAsTransit = true; const r18 = E.compute(d18); close(r18.totals.transitValue, 10000, 'بالطريق بسعر الشراء'); d18.settings.poAsTransit = false; }
+  let chk = E.compute(d18).checks; assert.ok(chk.find(x => x.id === 'transitQtyGap').count === 1);
   d18.transitNotes = { T1: { note: 'تكلفة قديمة', by: 'x', at: '2026-12-08' } }; // التبرير يشيل الفحص
-  chk = E.compute(d18).checks; assert.strictEqual(chk.find(x => x.id === 'transitQtyGap').count, 0); assert.strictEqual(chk.find(x => x.id === 'transitValGap').count, 0);
+  chk = E.compute(d18).checks; assert.strictEqual(chk.find(x => x.id === 'transitQtyGap').count, 0);
   d18.settings.poAsTransit = true; delete d18.transitNotes; // الخصم شغّال ← الكمية تتطابق، يبقى فرق التقييم بس
   assert.strictEqual(E.compute(d18).checks.find(x => x.id === 'transitQtyGap').count, 0);
 }

@@ -271,13 +271,13 @@
       if (c > 0) { stockCostSum[i] += c / f; stockCostCnt[i]++; }
     }
     // بالطريق: الإدخال اليدوي + الكمية المتبقية في أوامر الشراء المفتوحة
-    const transitPo = new Array(n).fill(0), transitManual = new Array(n).fill(0), transitLoc = new Array(n).fill(0);
+    const transitPo = new Array(n).fill(0), transitManual = new Array(n).fill(0), transitLoc = new Array(n).fill(0), transitPoVal = new Array(n).fill(0), transitLocVal = new Array(n).fill(0);
     for (const r of (s.poAsTransit ? openPoLines(db) : [])) {
       const i = itemIdx.get(r.code);
       if (i === undefined) { issues.push({ kind: 'missingItem', sheet: 'أوامر الشراء', code: r.code, name: r.name, unit: r.unit, severity: 'x' }); continue; }
       const f = unitFactor(items[i], r.unit);
       if (f == null) { rowFlags[i].transitUnit = true; issues.push({ kind: 'unit', sheet: 'أوامر الشراء', code: r.code, name: items[i].name, unit: r.unit, severity: 'x' }); continue; }
-      transitQty[i] += num(r.qty) * f; transitPo[i] += num(r.qty) * f; if (r.local) transitLoc[i] += num(r.qty) * f;
+      transitQty[i] += num(r.qty) * f; transitPo[i] += num(r.qty) * f; if (r.local) { transitLoc[i] += num(r.qty) * f; transitLocVal[i] += num(r.val); } transitPoVal[i] += num(r.val);
     }
     for (const r of db.transit || []) {
       const i = itemIdx.get(r.code);
@@ -379,10 +379,10 @@
         clsQ: clsQ[i], clsV: clsV[i], cls, clsAuto, clsManual, service, z,
         review, lead, fixedExtra, excMonths, extraMonths, cover,
         expected, safety, extra, maxLevel,
-        stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], transitLocal: transitLoc[i], transitLocalValue: transitLoc[i] * cost[i], available,
+        stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], transitLocal: transitLoc[i], transitLocalValue: transitLocVal[i], available,
         stockRows: stockRowsCnt[i], transitRows: transitRowsCnt[i],
         suggested, delta, reason: a.reason || '', final, finalBase,
-        costSrc: costSrc[i], orderCost: orderCost[i], orderCostSrc: orderSrc[i], orderValue: finalBase * orderCost[i], stockValue: stockQty[i] * cost[i], transitValue: transitQty[i] * cost[i], maxValue: maxLevel * cost[i],
+        costSrc: costSrc[i], orderCost: orderCost[i], orderCostSrc: orderSrc[i], orderValue: finalBase * orderCost[i], stockValue: stockQty[i] * cost[i], transitValue: transitPoVal[i] + transitManual[i] * cost[i], maxValue: maxLevel * cost[i],
         coverage: avg[i] > 0 ? available / avg[i] : null,
         coverageAfter: avg[i] > 0 ? (available + finalBase) / avg[i] : null,
         status: !active ? (delta > 0 ? 'موقوف + تعديل' : 'موقوف') : (final > 0 ? 'يطلب' : 'لا يطلب'),
@@ -412,7 +412,6 @@
       { id: 'transitDup', title: 'أصناف بالطريق من أكثر من سطر/مصدر', count: [...transitDup.values()].filter(v => v > 1).length, sev: 'w', where: 'بالطريق', why: 'تتجمع — تأكد أنها أوامر مختلفة' },
       ...(() => { const tc = transitCompare(db, rows).totals; return [
         { id: 'transitQtyGap', title: 'أصناف كمية «بالطريق» في تقرير المشتريات ≠ كمية أوامر الشراء والشحن المفتوحة', count: tc.qtyGapOpen, sev: 'w', where: 'لوحة الطلب ← مقارنة تقييم بالطريق (زر «تبرير» لكل صنف)', why: 'يعني أمر مخصوم مرتين أو ما انخصم (بالطريق يدوي، أو خصم الأوامر مقفل). الفرق المبرَّر بزر ما يُحسب هنا' },
-        { id: 'transitValGap', title: 'أصناف قيمتها بالطريق بتكلفة المخزون تبعد عن سعر الشراء في أوامر الشراء', count: tc.valGapOpen, sev: 'w', where: 'لوحة الطلب ← مقارنة تقييم بالطريق (زر «تبرير» لكل صنف)', why: 'هذا اللي يعمل الفرق بين قيمة اللوحة وقيمة الأوامر. راجع تكلفة الصنف أو معامل الوحدة، أو برّر الفرق بزر' }
       ]; })(),
       { id: 'localAsForeign', title: 'أوامر محلية (مركز عام) مستوردة كخارجي بعملة أجنبية — أسعارها بالريال لكن معلّمة دولار', count: Object.values((db.po || {}).orders || {}).filter(isLocalLike).length, sev: 'w', where: 'زر «عرض» ← تحويلها لمحلي (بقرارك)', why: 'تضخّم قيم الأوامر وآخر سعر شراء (تنضرب في سعر الدولار). ما عليها شحن ولا سداد' },
       { id: 'transitBoth', title: 'أصناف بالطريق من أمر شراء ومن إدخال يدوي معًا', count: count(r => r.transitPo > 0 && r.transitManual > 0), sev: 'w', where: 'المبيعات والمخزون ← بالطريق', why: 'تأكد أن السطر اليدوي ليس نفس أمر الشراء (يُخصم مرتين)' },
@@ -505,7 +504,7 @@
     for (const no of Object.keys(orders)) {
       const o = orders[no];
       if (o.status !== 'open' || o.pendingApproval) continue;
-      for (const l of o.lines || []) if (num(l.remaining) > 0) out.push({ code: l.code, name: l.name, unit: l.unit, qty: num(l.remaining), source: 'أمر ' + no, local: !!o.local });
+      { const rate = num(o.rate) > 0 ? num(o.rate) : fxRate(db, o.currency); for (const l of o.lines || []) if (num(l.remaining) > 0) out.push({ code: l.code, name: l.name, unit: l.unit, qty: num(l.remaining), source: 'أمر ' + no, local: !!o.local, val: num(l.qty) > 0 ? num(l.value) * num(l.remaining) / num(l.qty) * rate : 0 }); }
     }
     return out;
   }
