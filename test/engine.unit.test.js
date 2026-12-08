@@ -589,6 +589,8 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   d20.po.orders.M2 = { no: 'M2', status: 'open', currency: 'USD', costCenter: '8001 مركز عام', blNo: 'BL', lines: [], payments: [], flags: [] };
   d20.po.orders.M3 = { no: 'M3', status: 'open', currency: 'USD', costCenter: '9011 موردون خارجيون', lines: [], payments: [], flags: [] };
   assert.strictEqual(E.compute(d20).checks.find(x => x.id === 'localAsForeign').count, 1);
+  d20.po.orders.M1.kindManual = true; // اللي حدّدت نوعه يدويًا ما يطلع في الفحص
+  assert.strictEqual(E.compute(d20).checks.find(x => x.id === 'localAsForeign').count, 0);
 }
 
 // المخزون: تجاهل الأسطر المكررة حرفيًا

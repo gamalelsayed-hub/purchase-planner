@@ -216,6 +216,8 @@
     }
     // كل أوامر الشراء خارجية: الأوامر بالريال (غير المعدّلة يدويًا) ← عملة الاستيراد
     if ((d.meta.foreignV || 0) < 1) { if (d.settings.allPoForeign !== false) toForeignCurrency(d); d.meta.foreignV = 1; }
+    // أوامر حوّلها المستخدم يدويًا (خارجي/محلي) قبل ما نسجّل العلامة: نقرأها من السجل
+    if ((d.meta.kindManualV || 0) < 1) { for (const l of d.log || []) { const m = /^أمر (\S+): تحويل (?:لخارجي|لمحلي)/.exec(l.msg || ''); const o = m && d.po && d.po.orders && d.po.orders[m[1]]; if (o) o.kindManual = true; } d.meta.kindManualV = 1; }
     // حاويات انحفظت كسطر واحد فيه رقمين («TSSU2470630|TSSU2470749») ← تنفصل
     if ((d.meta.contFixV || 0) < 1) { I.fixMergedContainers(d); d.meta.contFixV = 1; }
     E.syncCarriers(d);
@@ -1953,8 +1955,8 @@
           if (canPay) {
             o.supplier = m.q('#o_sup').value.trim(); o.agent = m.q('#o_agent').value.trim(); if (m.q('#o_cur').value !== o.currency) o.currencyManual = true; o.currency = m.q('#o_cur').value;
             { const kind = m.q('#o_kind').value, base = ((db.currencies || [])[0] || {}).code || 'SAR';
-              if (kind === 'local' && !o.local) { o.local = true; o.currency = base; o.currencyManual = true; log('أمر ' + o.no + ': تحويل لمحلي'); }
-              else if (kind === 'foreign' && o.local) { delete o.local; if (o.currency === base) { const fc = (db.currencies || []).find(c => c.code !== base); if (fc) o.currency = fc.code; } o.currencyManual = true; log('أمر ' + o.no + ': تحويل لخارجي'); } }
+              if (kind === 'local' && !o.local) { o.local = true; o.currency = base; o.currencyManual = true; o.kindManual = true; log('أمر ' + o.no + ': تحويل لمحلي'); }
+              else if (kind === 'foreign' && o.local) { delete o.local; if (o.currency === base) { const fc = (db.currencies || []).find(c => c.code !== base); if (fc) o.currency = fc.code; } o.currencyManual = true; o.kindManual = true; log('أمر ' + o.no + ': تحويل لخارجي'); } }
             if (m.q('#o_cc')) { o.costCenter = m.q('#o_cc').value.trim(); o.warehouse = m.q('#o_wh').value.trim(); }
             o.rate = m.q('#o_rate').value === '' ? null : num(m.q('#o_rate').value); o.shipping = num(m.q('#o_ship').value);
             if (m.q('#o_val')) o.manualValue = num(m.q('#o_val').value);
@@ -3147,8 +3149,9 @@
     fixLocalAsForeign: async () => {
       const list = Object.values(db.po.orders).filter(E.isLocalLike);
       if (!list.length) return toast('ما فيه أوامر للتحويل', 'ok');
+      const nosTxt = list.length <= 30 ? '<br><span class="small">' + list.map(o => esc(o.no)).join('، ') + '</span>' : '';
       const open = list.filter(o => o.status === 'open').length;
-      if (!await confirmBox(`${fmt(list.length)} أمر (منها ${fmt(open)} مفتوح) مركز تكلفتها «مركز عام» ومعلّمة كخارجي بالدولار، وما عليها شحن ولا سداد.<br>أحوّلها إلى <b>محلي بالريال</b>؟ (القيم تبقى كما هي، والعملة تتغير للريال). تؤخذ نسخة احتياطية قبل التحويل.`, { ok: 'نعم، حوّلها لمحلي' })) return;
+      if (!await confirmBox(`${fmt(list.length)} أمر (منها ${fmt(open)} مفتوح) مركز تكلفتها «مركز عام» ومعلّمة كخارجي بالدولار، وما عليها شحن ولا سداد.${nosTxt}<br>أحوّلها إلى <b>محلي بالريال</b>؟ (القيم تبقى كما هي، والعملة تتغير للريال). تؤخذ نسخة احتياطية قبل التحويل.`, { ok: 'نعم، حوّلها لمحلي' })) return;
       await saveNow(); await api.snapshot('before-fix-local');
       const base = ((db.currencies || [])[0] || {}).code || 'SAR';
       for (const o of list) { o.local = true; o.currency = base; o.currencyManual = true; if (o.track && !(o.track.containers || []).length) delete o.track; }

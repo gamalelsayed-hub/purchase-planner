@@ -463,7 +463,7 @@
   // مقارنة تقييم «بالطريق»: قيمة الكميات بسعر الشراء الفعلي (من الأمر) مقابل تكلفة الصنف (اللي تعتمد عليها اللوحة)
   // الكميات بالوحدة الأساسية. rows = ناتج compute (فيه cost لكل صنف).
   // أمر استُورد كخارجي (عملة أجنبية) وهو في الأصل محلي: مركز التكلفة «مركز عام» وما عليه شحن ولا سداد
-  const isLocalLike = o => !o.local && /^\s*\d*\s*مركز عام/.test(String(o.costCenter || '')) && !((o.track && (o.track.containers || []).length) || o.blNo || o.shipDate) && !(o.payments || []).length;
+  const isLocalLike = o => !o.local && !o.kindManual && /^\s*\d*\s*مركز عام/.test(String(o.costCenter || '')) && !((o.track && (o.track.containers || []).length) || o.blNo || o.shipDate) && !(o.payments || []).length;
   function transitCompare(db, rows) {
     const items = new Map((db.items || []).map(it => [it.code, it])), costOf = new Map((rows || []).map(r => [r.code, r.cost])), repQty = new Map((rows || []).map(r => [r.code, num(r.transit)])), srcOf = new Map((rows || []).map(r => [r.code, r.costSrc || ''])), notes = db.transitNotes || {};
     const g = new Map();
