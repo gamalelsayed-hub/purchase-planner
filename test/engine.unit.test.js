@@ -547,7 +547,11 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   // الاستيراد الخارجي ما يلمس المحلي ولا يقفله
   const foreign = [['رقم الأمر', 'رقم الصنف', 'كمية امر الشراء', 'كمية الفاتورة', 'الكمية المتبقية'], [7001, 'L1', 100, 0, 100]];
   const fh = I.detectHeader(foreign, 'po'); const fr = I.applyPOs(d17, I.rowsToRecords(foreign, fh.row, fh.map, 'poNo'), { date: '2026-12-08' });
-  assert.deepStrictEqual(fr.skippedLocal, ['7001']); assert.strictEqual(d17.po.orders['7001'].lines[0].remaining, 60); assert.strictEqual(d17.po.orders['7001'].status, 'open');
+  // أمر محلي (مو محدد يدويًا) ظهر في تقرير الخارجي ← يصير خارجي. ولو محدد يدويًا يبقى محلي
+  assert.deepStrictEqual(fr.adopted, ['7001']); assert.ok(!d17.po.orders['7001'].local);
+  d17.po.orders['7001'].local = true; d17.po.orders['7001'].kindManual = true;
+  const fr2 = I.applyPOs(d17, I.rowsToRecords(foreign, fh.row, fh.map, 'poNo'), { date: '2026-12-08' });
+  assert.deepStrictEqual(fr2.skippedLocal, ['7001']); assert.ok(d17.po.orders['7001'].local); assert.strictEqual(d17.po.orders['7001'].status, 'open');
   // الحساب: المتبقي المحلي ينحسب بالطريق (كرتون=10 حبات) ومعلّم محلي
   d17.settings.poAsTransit = true; d17.settings.lastMonth = '2026-06';
   const ol = E.openPoLines(d17).filter(x => x.code === 'L1'); assert.ok(ol.every(x => x.local || x.source === 'أمر 8888'));

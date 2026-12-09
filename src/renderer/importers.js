@@ -479,11 +479,15 @@
       });
     }
     const added = autoAddItems(db, [...groups.values()].flat().map(l => ({ code: l.code, name: l.name, unit: l.unit })), 'أوامر الشراء');
-    const res = { orders: groups.size, lines: 0, newOrders: [], closed: [], reopened: [], completed: [], skipped, added, skippedLocal: [] };
+    const res = { orders: groups.size, lines: 0, newOrders: [], closed: [], reopened: [], completed: [], skipped, added, skippedLocal: [], adopted: [] };
     for (const [no, lines] of groups) {
       res.lines += lines.length;
       let o = po.orders[no];
-      if (o && o.local) { res.skippedLocal.push(no); continue; } // الأمر المحلي له استيراد منفصل
+      if (o && o.local) {
+        // موجود كمحلي: لو حدّدت نوعه يدويًا نتركه. وإلا (جاء من تحويل تلقائي) فاللي في تقرير الخارجي يبقى خارجي.
+        if (o.kindManual) { res.skippedLocal.push(no); continue; }
+        delete o.local; o.currencyManual = false; res.adopted.push(no);
+      }
       const first = lines[0]._r;
       if (!o) {
         o = po.orders[no] = { no, status: 'open', firstSeen: day, lastSeen: day, currency: '', lines: [], payments: [], shipping: 0, agent: '', supplier: '', note: '', eta: '', etaManual: false, flags: [] };

@@ -2687,7 +2687,7 @@
             await saveNow(); await api.snapshot('before-import-' + kind);
             const opt = { date: kind === 'po' ? m.q('#w_date').value : today(), user: ui.user.name, file: wb.name, currencyHint: curHint() };
             const r = kind === 'po' ? I.applyPOs(db, recs0, opt) : I.applyPOPay(db, recs0, opt);
-            const msg = kind === 'po' ? `أوامر الشراء: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — وصل المخزون ${fmt(r.closed.length + r.completed.length)}${r.reopened.length ? ' — أعيد فتح ' + fmt(r.reopened.length) : ''}` : `شيت الشحن والسداد: ${fmt(r.orders)} أمر — تم الشحن (جديد) ${fmt(r.shipped.length)} — مسدد بالكامل ${fmt(r.paidFull)} — دفعات من الملاحظات ${fmt(r.fromNote.length)}${r.created.length ? ' — أوامر جديدة ' + fmt(r.created.length) : ''}`;
+            const msg = kind === 'po' ? `أوامر الشراء: ${fmt(r.orders)} أمر (${fmt(r.lines)} سطر) — جديد ${fmt(r.newOrders.length)} — وصل المخزون ${fmt(r.closed.length + r.completed.length)}${r.reopened.length ? ' — أعيد فتح ' + fmt(r.reopened.length) : ''}${r.adopted && r.adopted.length ? ' — تحوّل من محلي لخارجي ' + fmt(r.adopted.length) + ' (' + r.adopted.slice(0, 8).join('، ') + ')' : ''}` : `شيت الشحن والسداد: ${fmt(r.orders)} أمر — تم الشحن (جديد) ${fmt(r.shipped.length)} — مسدد بالكامل ${fmt(r.paidFull)} — دفعات من الملاحظات ${fmt(r.fromNote.length)}${r.created.length ? ' — أوامر جديدة ' + fmt(r.created.length) : ''}`;
             log(msg); m.close(); ui.page = 'po'; ui.poTab = 'orders'; commit(); await saveNow();
             poImportResult(kind, r, msg);
             return;
