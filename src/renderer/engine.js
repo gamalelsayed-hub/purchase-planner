@@ -355,6 +355,7 @@
       const active = it.active !== false;
       const pf = purchaseFactor(it);
       const needBase = maxLevel - available;
+      const surplus = active ? Math.max(0, -needBase) : 0; // زيادة عن الحد الأقصى (للتصريف) بالوحدة الأساسية
       const suggested = active ? Math.max(0, roundUp(needBase / pf)) : 0; // بوحدة الشراء
       const a = adj[it.code] || {};
       const delta = num(a.delta);
@@ -382,7 +383,7 @@
         stock: stockQty[i], transit: transitQty[i], transitPo: transitPo[i], transitManual: transitManual[i], transitLocal: transitLoc[i], transitLocalValue: transitLocVal[i], available,
         stockRows: stockRowsCnt[i], transitRows: transitRowsCnt[i],
         suggested, delta, reason: a.reason || '', final, finalBase,
-        costSrc: costSrc[i], orderCost: orderCost[i], orderCostSrc: orderSrc[i], orderValue: finalBase * orderCost[i], stockValue: stockQty[i] * cost[i], transitValue: transitPoVal[i] + transitManual[i] * cost[i], maxValue: maxLevel * cost[i],
+        costSrc: costSrc[i], orderCost: orderCost[i], orderCostSrc: orderSrc[i], orderValue: finalBase * orderCost[i], stockValue: stockQty[i] * cost[i], surplus, surplusValue: surplus * cost[i], transitValue: transitPoVal[i] + transitManual[i] * cost[i], maxValue: maxLevel * cost[i],
         coverage: avg[i] > 0 ? available / avg[i] : null,
         coverageAfter: avg[i] > 0 ? (available + finalBase) / avg[i] : null,
         status: !active ? (delta > 0 ? 'موقوف + تعديل' : 'موقوف') : (final > 0 ? 'يطلب' : 'لا يطلب'),
@@ -441,11 +442,11 @@
         if (!m.has(k)) m.set(k, { key: k, items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 });
         const g = m.get(k);
         g.items++; if (r.active) g.active++; if (r.final > 0) g.ordered++;
-        g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.transitLocalValue = (g.transitLocalValue || 0) + (r.transitLocalValue || 0); g.maxValue += r.maxValue;
+        g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.transitLocalValue = (g.transitLocalValue || 0) + (r.transitLocalValue || 0); g.maxValue += r.maxValue; g.surplusValue = (g.surplusValue || 0) + r.surplusValue; if (r.surplus > 0) g.surplusItems = (g.surplusItems || 0) + 1;
       }
       return [...m.values()];
     };
-    const totals = sumBy(() => 'الإجمالي')[0] || { items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, transitLocalValue: 0, maxValue: 0 };
+    const totals = sumBy(() => 'الإجمالي')[0] || { items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, transitLocalValue: 0, maxValue: 0, surplusValue: 0, surplusItems: 0 };
 
     return {
       settings: s, months, orderMonth, rows, issues, checks, blocking, warnings, missingMonths,

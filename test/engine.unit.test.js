@@ -605,4 +605,16 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.strictEqual(I.applyStock(d21, recs, '2026-12-08').rows, 3);
 }
 
+// الزيادة عن الحد الأقصى: تظهر لحالها ولا تدخل في قيمة الطلب
+{
+  const d = baseDb(); d.stock.rows[1].qty = 100000; d.stock.rows[1].cost = 2; // B1 فوق الحد بكثير
+  const r = E.compute(d), rb = r.rows.find(x => x.code === 'B1'), ra = r.rows.find(x => x.code === 'A1'), rc = r.rows.find(x => x.code === 'C1');
+  assert.strictEqual(rb.final, 0);
+  close(rb.surplus, rb.available - rb.maxLevel, 'surplus qty');
+  close(rb.surplusValue, rb.surplus * 2, 'surplus value بتكلفة الدفتر');
+  assert.strictEqual(ra.surplus, 0); assert.strictEqual(rc.surplus, 0); // ناقص أو غير نشط
+  close(r.totals.orderValue, r.rows.reduce((a, x) => a + x.orderValue, 0), 'order value unchanged');
+  assert.strictEqual(r.totals.surplusItems, 1);
+}
+
 console.log('✓ all engine unit tests passed');
