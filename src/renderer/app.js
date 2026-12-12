@@ -437,7 +437,7 @@
     delMonth: 'import_data', clearTransit: 'import_data', delTransit: 'import_data', addTransit: 'import_data',
     importLegacy: 'data_admin', restoreBackup: 'data_admin', resetAll: 'data_admin', archDel: 'data_admin', chooseShared: 'data_admin', resetDataDir: 'data_admin',
     approve: 'approve',
-    addType: 'settings', delType: 'settings', addExc: 'settings', delExc: 'settings', addGroup: 'settings', renGroup: 'settings', delGroup: 'settings',     addCur: 'settings', delCur: 'settings', addWh: 'settings', delWh: 'settings', stgMove: 'settings', stgDel: 'settings', stgAdd: 'settings', stgReset: 'settings', cformAdd: 'settings', cformDel: 'settings', cformReset: 'settings', tplTrack: 'export', partyAdd: 'shipping', partyDel: 'shipping', partyMap: 'shipping', shipNext: 'shipping',
+    addType: 'settings', delType: 'settings', clearExtraOv: 'settings', addExc: 'settings', delExc: 'settings', addGroup: 'settings', renGroup: 'settings', delGroup: 'settings',     addCur: 'settings', delCur: 'settings', addWh: 'settings', delWh: 'settings', stgMove: 'settings', stgDel: 'settings', stgAdd: 'settings', stgReset: 'settings', cformAdd: 'settings', cformDel: 'settings', cformReset: 'settings', tplTrack: 'export', partyAdd: 'shipping', partyDel: 'shipping', partyMap: 'shipping', shipNext: 'shipping',
     addUser: 'users', editUser: 'users',
     pgExcel: 'export', pgPdf: 'export', pgPrint: 'export', checkExport: 'export', tpl: 'export', tplItemsFull: 'export', exportBackup: 'export',
     poReceive: 'po_import', poReopen: 'po_import', clearManualTransit: 'import_data', poQuickRecv: 'po_import', poQuickShip: 'po_import', poQuickPay: 'po_payments', poNew: 'po_payments', ratesOk: 'settings'
@@ -2478,7 +2478,7 @@
         <td><input style="width:90px" data-chg="type" data-i="${i}" data-k="note" value="${esc(t.note || '')}"></td>
         <td class="n">${fmt(db.items.filter(x => x.type === t.name).length)}</td>
         <td><button class="sm danger" data-act="delType" data-i="${i}">حذف</button></td></tr>`).join('')}
-      </tbody></table></div><button class="sm" data-act="addType" style="margin-top:8px">+ إضافة نوع</button></div>
+      </tbody></table></div><button class="sm" data-act="addType" style="margin-top:8px">+ إضافة نوع</button>${(() => { const n = db.items.filter(x => num(x.extraOverride) > 0).length; return n ? `<div class="hint" style="margin-top:8px">⚠ يوجد <b>${fmt(n)}</b> صنف عليه «أشهر إضافية خاصة» أكبر من صفر، وهذه تتغلب على إعداد النوع أعلاه.</div><button class="sm danger" data-act="clearExtraOv">مسح الأشهر الإضافية الخاصة (${fmt(n)} صنف)</button>` : ''; })()}</div>
     <div>
 
     <div class="card"><h2>التصنيف ومستوى الخدمة ومعامل Z</h2>
@@ -3153,6 +3153,15 @@
       });
     },
     dataTabGo: el => { ui.dataTab = el.dataset.k; go('data'); },
+    clearExtraOv: async () => {
+      const list = db.items.filter(x => num(x.extraOverride) > 0);
+      if (!list.length) return toast('ما فيه أصناف عليها أشهر إضافية خاصة', 'ok');
+      if (!await confirmBox(`${fmt(list.length)} صنف عليه «أشهر إضافية خاصة» أكبر من صفر. أمسحها فيرجع كل صنف يمشي على إعداد نوعه؟<br><span class="small">الأصناف المكتوب عليها صفر أو الفاضية ما تتغير. تؤخذ نسخة احتياطية قبل التنفيذ.</span>`)) return;
+      await saveNow(); await api.snapshot('before-clear-extra');
+      for (const x of list) x.extraOverride = null;
+      log('مسح الأشهر الإضافية الخاصة من ' + list.length + ' صنف');
+      commit(); await saveNow(); toast('تم مسح الأشهر الإضافية الخاصة من ' + fmt(list.length) + ' صنف', 'ok');
+    },
     fixLocalAsForeign: async () => {
       const list = Object.values(db.po.orders).filter(E.isLocalLike);
       if (!list.length) return toast('ما فيه أوامر للتحويل', 'ok');
