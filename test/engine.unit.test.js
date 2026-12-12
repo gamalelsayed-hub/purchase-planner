@@ -617,4 +617,16 @@ assert.strictEqual(db.po.orders.K1.track.stage, 'emptyReturned'); assert.ok(db.p
   assert.strictEqual(r.totals.surplusItems, 1);
 }
 
+// المخزون الراكد: صنف غير نشط أو بدون مبيعات وعليه مخزون — منفصل عن الزيادة
+{
+  const d = baseDb(); d.stock.rows.push({ code: 'C1', unit: 'حبه', qty: 40, cost: 3 }); // C1 غير نشط
+  d.items.push({ code: 'D1', name: 'بدون مبيعات', baseUnit: 'حبه', purchaseUnit: '', units: [], group: 'g', type: 'مصنع', active: true, extraOverride: null, leadOverride: null, refCost: 1 });
+  d.stock.rows.push({ code: 'D1', unit: 'حبه', qty: 7, cost: 2 });
+  const r = E.compute(d), rc = r.rows.find(x => x.code === 'C1'), rd = r.rows.find(x => x.code === 'D1'), rb = r.rows.find(x => x.code === 'B1');
+  assert.strictEqual(rc.dead, 40); close(rc.deadValue, 120, 'dead C1');
+  assert.strictEqual(rd.dead, 7); assert.strictEqual(rd.surplus, 0); // لا يتكرر في الزيادة
+  assert.strictEqual(rb.dead, 0);
+  assert.strictEqual(r.totals.deadItems, 2); close(r.totals.deadValue, 134, 'dead total');
+}
+
 console.log('✓ all engine unit tests passed');

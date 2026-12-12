@@ -734,6 +734,7 @@
     ${V.restricted ? `<div class="banner brand"><span class="grow">تعرض أنواع: <b>${esc(V.types.join('، '))}</b> فقط (حسب صلاحياتك)</span></div>` : ''}
     <div class="kpis">
       ${V.money ? `<div class="kpi"><div class="l">قيمة الطلب</div><div class="v">${money(t.orderValue)}</div><div class="s">${cur()}</div></div>` : ''}
+      ${V.money ? `<div class="kpi"><div class="l">مخزون راكد (غير نشط / بدون مبيعات)</div><div class="v">${money(t.deadValue || 0)}</div><div class="s">${fmt(t.deadItems || 0)} صنف — ${cur()}</div></div>` : ''}
       ${V.money ? `<div class="kpi"><div class="l">زيادة عن الحد الأقصى (للتصريف)</div><div class="v">${money(t.surplusValue || 0)}</div><div class="s">${fmt(t.surplusItems || 0)} صنف — ${cur()}</div></div>` : ''}
       <div class="kpi"><div class="l">أصناف مطلوبة</div><div class="v">${fmt(t.ordered)}</div><div class="s">من ${fmt(t.active)} صنف نشط</div></div>
       ${V.money ? `<div class="kpi"><div class="l">قيمة المخزون</div><div class="v">${money(t.stockValue)}</div><div class="s">${cur()}</div></div>
@@ -827,7 +828,7 @@
   const myTypes = () => { const v = myView(); return v.restricted ? v.types : db.types.map(t => t.name); };
   const myRows = () => res.rows.filter(typeOk);
   function myAgg() {
-    const rows = myRows(), m = new Map(), add = (map, k, r) => { if (!map.has(k)) map.set(k, { key: k, items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 }); const g = map.get(k); g.items++; if (r.active) g.active++; if (r.final > 0) g.ordered++; g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.transitLocalValue = (g.transitLocalValue || 0) + (r.transitLocalValue || 0); g.maxValue += r.maxValue; g.surplusValue = (g.surplusValue || 0) + r.surplusValue; if (r.surplus > 0) g.surplusItems = (g.surplusItems || 0) + 1; };
+    const rows = myRows(), m = new Map(), add = (map, k, r) => { if (!map.has(k)) map.set(k, { key: k, items: 0, active: 0, ordered: 0, orderValue: 0, stockValue: 0, transitValue: 0, maxValue: 0 }); const g = map.get(k); g.items++; if (r.active) g.active++; if (r.final > 0) g.ordered++; g.orderValue += r.orderValue; g.stockValue += r.stockValue; g.transitValue += r.transitValue; g.transitLocalValue = (g.transitLocalValue || 0) + (r.transitLocalValue || 0); g.maxValue += r.maxValue; g.surplusValue = (g.surplusValue || 0) + r.surplusValue; if (r.surplus > 0) g.surplusItems = (g.surplusItems || 0) + 1; g.deadValue = (g.deadValue || 0) + r.deadValue; if (r.dead > 0) g.deadItems = (g.deadItems || 0) + 1; };
     const tot = new Map(), bt = new Map(), bc = new Map(), bg = new Map();
     for (const r of rows) { add(tot, 'الإجمالي', r); add(bt, r.type || '—', r); add(bc, r.cls, r); add(bg, r.group || '—', r); }
     void m;
@@ -839,7 +840,7 @@
       (f.type === 'الكل' || r.type === f.type) &&
       (f.group === 'الكل' || r.group === f.group) &&
       (f.cls === 'الكل' || r.cls === f.cls) &&
-      (f.show === 'all' ? true : f.show === 'adjusted' ? r.delta !== 0 : f.show === 'surplus' ? r.surplus > 0 : r.final > 0) &&
+      (f.show === 'all' ? true : f.show === 'adjusted' ? r.delta !== 0 : f.show === 'surplus' ? r.surplus > 0 : f.show === 'dead' ? r.dead > 0 : r.final > 0) &&
       (!q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.mainItem.toLowerCase().includes(q)));
   }
   // الشحنات القادمة لكل صنف (من أوامر الشراء المفتوحة المعتمدة): أقرب وصول متوقع، والكمية المتبقية، والأوامر، والتأخير
@@ -889,10 +890,12 @@
     { k: 'costP', h: 'تكلفة الوحدة (للطلب)', n: true, v: r => r.orderCost * r.pf, d: 2 },
     { k: 'coverageAfter', h: 'التغطية بعد الطلب (شهر)', n: true, d: 1 },
     { k: 'orderValue', h: 'قيمة الطلب', n: true, f: r => money(r.orderValue) },
+    { k: 'deadP', h: 'مخزون راكد', n: true, v: r => r.dead / r.pf, d: 1 },
+    { k: 'deadValue', h: 'قيمة الراكد', n: true, f: r => r.deadValue ? money(r.deadValue) : '' },
     { k: 'surplusValue', h: 'قيمة الزيادة', n: true, f: r => r.surplusValue ? money(r.surplusValue) : '' },
     { k: 'reason', h: 'سبب التعديل', f: r => ui.printing ? esc(r.reason) : `<input class="cell-input wide" id="rsn_${esc(r.code)}" data-chg="reason" data-code="${esc(r.code)}" value="${esc(r.reason)}" ${r.delta || r.reason ? '' : 'placeholder="—"'}>` },
     { k: 'status', h: 'الحالة', f: r => statusPill(r) }
-  ].filter(c => (!ui.printing || !['mainItem', 'status', 'costP', 'incoming'].includes(c.k)) && !myView().hide.includes(c.k) && (myView().money || !['costP', 'orderValue', 'surplusValue'].includes(c.k)));
+  ].filter(c => (!ui.printing || !['mainItem', 'status', 'costP', 'incoming'].includes(c.k)) && !myView().hide.includes(c.k) && (myView().money || !['costP', 'orderValue', 'surplusValue', 'deadValue'].includes(c.k)));
   function statusPill(r) {
     const c = r.status === 'يطلب' ? 'brand' : r.status === 'لا يطلب' ? '' : r.status === 'موقوف' ? '' : 'bad';
     return `<span class="pill ${c}">${r.status}</span>${r.autoAdded ? ' <span class="pill warn" title="غير مصنف — مضاف تلقائيًا">جديد</span>' : ''}${r.excMonths ? ` <span class="pill warn" title="فترة استثنائية +${r.excMonths} شهر">+${r.excMonths}</span>` : ''}`;
@@ -902,7 +905,7 @@
     const rows = orderRows();
     const vis = colFiltered('order', ORDER_COLS(), rows);
     const tv = vis.reduce((a, r) => a + r.orderValue, 0);
-    const cnt = vis.filter(r => r.final > 0).length, sv = vis.reduce((a, r) => a + r.surplusValue, 0), sc = vis.filter(r => r.surplus > 0).length;
+    const cnt = vis.filter(r => r.final > 0).length, sv = vis.reduce((a, r) => a + r.surplusValue, 0), sc = vis.filter(r => r.surplus > 0).length, dv = vis.reduce((a, r) => a + r.deadValue, 0), dc = vis.filter(r => r.dead > 0).length;
     const types = myTypes(), groups = db.groups, classes = db.classes.map(c => c.code), V = myView();
     const archived = db.archive.find(a => a.orderMonth === res.orderMonth);
     return `
@@ -914,12 +917,12 @@
       <label class="chk">النوع <select class="inp" data-chg="filter" data-f="order.type">${opts(types, f.type, true)}</select></label>
       <label class="chk">المجموعة <select class="inp" data-chg="filter" data-f="order.group">${opts(groups, f.group, true)}</select></label>
       <label class="chk">التصنيف <select class="inp" data-chg="filter" data-f="order.cls">${opts(classes, f.cls, true)}</select></label>
-      <label class="chk">عرض <select data-chg="filter" data-f="order.show"><option value="ordered" ${f.show === 'ordered' ? 'selected' : ''}>المطلوبة فقط</option><option value="adjusted" ${f.show === 'adjusted' ? 'selected' : ''}>المعدّلة يدويًا</option><option value="surplus" ${f.show === 'surplus' ? 'selected' : ''}>الزيادة عن الحد الأقصى (تصريف)</option><option value="all" ${f.show === 'all' ? 'selected' : ''}>كل الأصناف</option></select></label>
+      <label class="chk">عرض <select data-chg="filter" data-f="order.show"><option value="ordered" ${f.show === 'ordered' ? 'selected' : ''}>المطلوبة فقط</option><option value="adjusted" ${f.show === 'adjusted' ? 'selected' : ''}>المعدّلة يدويًا</option><option value="surplus" ${f.show === 'surplus' ? 'selected' : ''}>الزيادة عن الحد الأقصى (تصريف)</option><option value="dead" ${f.show === 'dead' ? 'selected' : ''}>المخزون الراكد (غير نشط / بدون مبيعات)</option><option value="all" ${f.show === 'all' ? 'selected' : ''}>كل الأصناف</option></select></label>
       <input type="search" id="qOrder" placeholder="بحث برقم أو اسم الصنف…" value="${esc(f.q)}" data-search="order.q">
       <span class="grow"></span>
-      <span class="pill brand">${fmt(f.show === 'surplus' ? sc : cnt)} صنف</span>${V.money ? `<span class="pill brand">إجمالي الطلب ${money(tv)} ${cur()}</span><span class="pill warn" title="أصناف متاحها أكثر من الحد الأقصى">زيادة للتصريف ${money(sv)} ${cur()} — ${fmt(sc)} صنف</span>` : ''}${V.restricted ? `<span class="pill warn" title="حسب صلاحيات المستخدم">الأنواع: ${esc(V.types.join('، '))}</span>` : ''}
+      <span class="pill brand">${fmt(f.show === 'surplus' ? sc : f.show === 'dead' ? dc : cnt)} صنف</span>${V.money ? `<span class="pill brand">إجمالي الطلب ${money(tv)} ${cur()}</span><span class="pill warn" title="أصناف متاحها أكثر من الحد الأقصى">زيادة للتصريف ${money(sv)} ${cur()} — ${fmt(sc)} صنف</span><span class="pill warn" title="مخزون أصناف غير نشطة أو بدون مبيعات">مخزون راكد ${money(dv)} ${cur()} — ${fmt(dc)} صنف</span>` : ''}${V.restricted ? `<span class="pill warn" title="حسب صلاحيات المستخدم">الأنواع: ${esc(V.types.join('، '))}</span>` : ''}
     </div>
-    ${table('order', ORDER_COLS(), rows, { sort: f.show === 'surplus' ? 'surplusValue' : 'orderValue', dir: -1, empty: 'لا توجد أصناف مطلوبة بهذه الفلاتر', foot: { name: 'الإجمالي', final: '', orderValue: V.money ? money(tv) : '', surplusValue: V.money ? money(sv) : '' } })}
+    ${table('order', ORDER_COLS(), rows, { sort: f.show === 'surplus' ? 'surplusValue' : f.show === 'dead' ? 'deadValue' : 'orderValue', dir: -1, empty: 'لا توجد أصناف مطلوبة بهذه الفلاتر', foot: { name: 'الإجمالي', final: '', orderValue: V.money ? money(tv) : '', surplusValue: V.money ? money(sv) : '', deadValue: V.money ? money(dv) : '' } })}
     <div class="print-only" style="margin-top:30px"><table style="width:100%;text-align:center"><tr><td>إعداد: ____________</td><td>مراجعة: ____________</td><td>اعتماد المشتريات: ____________</td></tr></table></div>`;
   };
 
@@ -942,7 +945,7 @@
       { k: 'cls', h: 'التصنيف', f: r => `<span class="cls">${r.cls}</span>${r.clsManual ? ' ✎' : ''}` }, { k: 'clsAuto', h: 'التلقائي' }, { k: 'service', h: 'الخدمة', n: true, f: r => pct(r.service) }, { k: 'z', h: 'Z', n: true, d: 3 },
       { k: 'lead', h: 'التوصيل', n: true, d: 2 }, { k: 'extraMonths', h: 'أشهر إضافية', n: true, d: 2 },
       { k: 'expected', h: 'الطلب المتوقع', n: true, d: 1 }, { k: 'safety', h: 'مخزون الأمان', n: true, d: 1 }, { k: 'extra', h: 'المخزون الإضافي', n: true, d: 1 },
-      { k: 'maxLevel', h: 'الحد الأقصى', n: true, d: 1 }, { k: 'available', h: 'إجمالي الكمية المتاحة', n: true, d: 1 }, { k: 'surplus', h: 'الزيادة (للتصريف)', n: true, d: 1 }, { k: 'surplusValue', h: 'قيمة الزيادة', n: true }, { k: 'stock', h: 'المخزون', n: true, d: 2 }, { k: 'transit', h: 'بالطريق', n: true, d: 2 }, { k: 'incoming', h: 'شحنة قادمة — توصل', v: incomingVal, f: incomingCell },
+      { k: 'maxLevel', h: 'الحد الأقصى', n: true, d: 1 }, { k: 'available', h: 'إجمالي الكمية المتاحة', n: true, d: 1 }, { k: 'surplus', h: 'الزيادة (للتصريف)', n: true, d: 1 }, { k: 'surplusValue', h: 'قيمة الزيادة', n: true }, { k: 'dead', h: 'مخزون راكد', n: true, d: 1 }, { k: 'deadValue', h: 'قيمة الراكد', n: true }, { k: 'stock', h: 'المخزون', n: true, d: 2 }, { k: 'transit', h: 'بالطريق', n: true, d: 2 }, { k: 'incoming', h: 'شحنة قادمة — توصل', v: incomingVal, f: incomingCell },
       { k: 'suggested', h: 'المقترح (وحدة الشراء)', n: true }, { k: 'final', h: 'النهائي', n: true }, { k: 'orderValue', h: 'قيمة الطلب', n: true },
       { k: 'coverage', h: 'التغطية الحالية', n: true, d: 1 }, { k: 'status', h: 'الحالة' }, { k: 'notes', h: 'ملاحظات', v: r => r.notes.join('؛ ') }
     ].filter(c => !calcHidden().has(c.k));
@@ -951,7 +954,7 @@
   function calcHidden() {
     const V = myView(), map = { type: ['type'], cls: ['cls', 'clsAuto'], avgP: ['avg'], stockP: ['stock'], transitP: ['transit'], maxP: ['maxLevel'], suggested: ['suggested'], coverageAfter: ['coverage'], status: ['status'] };
     const h = new Set(V.hide.flatMap(k => map[k] || []));
-    if (!V.money) ['cost', 'value6', 'orderValue', 'surplusValue'].forEach(k => h.add(k));
+    if (!V.money) ['cost', 'value6', 'orderValue', 'surplusValue', 'deadValue'].forEach(k => h.add(k));
     return h;
   }
   PAGES.calc = function () {
@@ -2789,7 +2792,7 @@
   function orderExportRows(rows) {
     return rows.map((r, i) => ({
       i: i + 1, code: r.code, name: r.name, mainItem: r.mainItem, type: r.type, group: r.group, cls: r.cls, unit: r.purchaseUnit,
-      avg: +(r.avg / r.pf).toFixed(2), stock: +(r.stock / r.pf).toFixed(2), transit: +(r.transit / r.pf).toFixed(2), max: +(r.maxLevel / r.pf).toFixed(2), avail: +(r.available / r.pf).toFixed(2), surplus: +(r.surplus / r.pf).toFixed(2), surplusValue: +r.surplusValue.toFixed(2),
+      avg: +(r.avg / r.pf).toFixed(2), stock: +(r.stock / r.pf).toFixed(2), transit: +(r.transit / r.pf).toFixed(2), max: +(r.maxLevel / r.pf).toFixed(2), avail: +(r.available / r.pf).toFixed(2), surplus: +(r.surplus / r.pf).toFixed(2), surplusValue: +r.surplusValue.toFixed(2), dead: +(r.dead / r.pf).toFixed(2), deadValue: +r.deadValue.toFixed(2),
       suggested: r.suggested, delta: r.delta || null, final: r.final, cost: +(r.orderCost * r.pf).toFixed(4), coverage: r.coverageAfter == null ? null : +r.coverageAfter.toFixed(2),
       value: +r.orderValue.toFixed(2), reason: r.reason, approve: ''
     }));
@@ -2798,7 +2801,7 @@
     { header: 'م', key: 'i', width: 6 }, { header: 'رقم الصنف', key: 'code', width: 13 }, { header: 'اسم الصنف', key: 'name', width: 40 }, { header: 'الصنف الرئيسي', key: 'mainItem', width: 18 },
     { header: 'النوع', key: 'type', width: 9 }, { header: 'المجموعة', key: 'group', width: 18 }, { header: 'التصنيف', key: 'cls', width: 8 }, { header: 'الوحدة', key: 'unit', width: 9 },
     { header: 'متوسط شهري', key: 'avg', width: 12, fmt: '#,##0.0' }, { header: 'المخزون', key: 'stock', width: 12, fmt: '#,##0.0' }, { header: 'بالطريق', key: 'transit', width: 12, fmt: '#,##0.0' },
-    { header: 'إجمالي الكمية المتاحة', key: 'avail', width: 12, fmt: '#,##0.0' }, { header: 'الحد الأقصى', key: 'max', width: 12, fmt: '#,##0.0' }, { header: 'الزيادة (للتصريف)', key: 'surplus', width: 12, fmt: '#,##0.0' }, { header: 'قيمة الزيادة', key: 'surplusValue', width: 14, fmt: '#,##0' }, { header: 'الطلب المقترح', key: 'suggested', width: 12, fmt: '#,##0' }, { header: 'تعديل', key: 'delta', width: 9 },
+    { header: 'إجمالي الكمية المتاحة', key: 'avail', width: 12, fmt: '#,##0.0' }, { header: 'الحد الأقصى', key: 'max', width: 12, fmt: '#,##0.0' }, { header: 'الزيادة (للتصريف)', key: 'surplus', width: 12, fmt: '#,##0.0' }, { header: 'قيمة الزيادة', key: 'surplusValue', width: 14, fmt: '#,##0' }, { header: 'مخزون راكد', key: 'dead', width: 12, fmt: '#,##0.0' }, { header: 'قيمة الراكد', key: 'deadValue', width: 14, fmt: '#,##0' }, { header: 'الطلب المقترح', key: 'suggested', width: 12, fmt: '#,##0' }, { header: 'تعديل', key: 'delta', width: 9 },
     { header: 'الطلب النهائي', key: 'final', width: 12, fmt: '#,##0' }, { header: 'تكلفة الوحدة', key: 'cost', width: 12, fmt: '#,##0.00' }, { header: 'التغطية بعد الطلب (شهر)', key: 'coverage', width: 12, fmt: '0.0' },
     { header: 'قيمة الطلب', key: 'value', width: 14, fmt: '#,##0' }, { header: 'سبب التعديل', key: 'reason', width: 24 }, { header: 'اعتماد المشتريات', key: 'approve', width: 14, input: true }
   ];
